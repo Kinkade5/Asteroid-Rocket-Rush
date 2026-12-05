@@ -890,6 +890,30 @@
     text-underline-offset: 3px;
   }
   .settings-privacy-link:active { color: #6af0ff; }
+  /* v0.44.0 — SEND FEEDBACK. Unlike the privacy link this IS a call to
+     action, so it gets a real button shape: testers were reporting bugs by
+     text message because nothing in the game said where reports go. */
+  .settings-feedback-btn {
+    display: block;
+    text-align: center;
+    margin-top: 16px;
+    padding: 11px 12px;
+    border: 1px solid rgba(106,240,255,0.45);
+    border-radius: 10px;
+    color: #6af0ff;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-decoration: none;
+    pointer-events: auto;
+  }
+  .settings-feedback-btn:active { background: rgba(106,240,255,0.12); }
+  .settings-feedback-note {
+    margin-top: 6px;
+    text-align: center;
+    font-size: 11px;
+    color: #6b75a8;
+  }
 
   /* iOS-style toggle switch */
   .toggle {
@@ -2093,7 +2117,7 @@
       <div class="scoreboard-tease">🔒 Something awaits...</div>
     </div>
     <div class="hint" id="startHint">Hold to thrust • Tap to boost</div>
-    <div class="version-badge" id="versionBadge">v0.43.0</div>
+    <div class="version-badge" id="versionBadge">v0.44.0</div>
   </div>
   <div id="gameOverScreen" class="overlay hidden gone">
     <div class="gameover-tier" id="gameoverTier"></div>
@@ -2283,6 +2307,16 @@
         <span>REDUCE MOTION</span>
         <div class="toggle" id="motionToggle" role="switch" aria-checked="false"></div>
       </div>
+      <!-- v0.44.0 — SEND FEEDBACK. A plain mailto: link, deliberately: it
+           opens the player's own mail app with a pre-filled draft they can
+           read and edit before sending, so the game itself still collects
+           and transmits nothing (the privacy policy stays true as written).
+           The address is the contact already published in privacy.html.
+           The href below is a no-JS fallback; JS rebuilds it on load with
+           the running version so reports say which build they came from. -->
+      <a class="settings-feedback-btn" id="feedbackLink"
+         href="mailto:AstralGamer444@gmail.com?subject=Rocket%20Rush%20feedback">✉ SEND FEEDBACK</a>
+      <div class="settings-feedback-note">Found a bug or have an idea? Opens your email app.</div>
       <!-- v0.27.0 — Play Store Phase B: link to the hosted privacy policy.
            target=_blank so the game keeps running; rel=noopener for safety. -->
       <a class="settings-privacy-link" href="./privacy.html" target="_blank" rel="noopener">Privacy Policy</a>
@@ -2355,7 +2389,7 @@
   // ======================================================================
   // VERSION — bump this when you ship a change. Shown on the main menu.
   // ======================================================================
-  const GAME_VERSION = 'v0.43.0';
+  const GAME_VERSION = 'v0.44.0';
 
   // ======================================================================
   // PHASE 2 — MASTER SHOP & NG+ SCAFFOLDING (feature-flagged, hidden)
@@ -3232,6 +3266,27 @@
   const unlockToast = document.getElementById('unlockToast');
   // v0.16.0 — one-time "SHOP MAXED!" celebration toast
   const shopMaxedToast = document.getElementById('shopMaxedToast');
+
+  // v0.44.0 — SEND FEEDBACK link. Built here so the draft carries the
+  // exact build the player is running — "which version?" is the first
+  // question every bug report raises, and with a cache-first service worker
+  // testers are often one release behind without knowing it. Nothing is
+  // sent by the game: this only pre-fills an email the player sees and
+  // sends (or doesn't) themselves. One address, one line to change.
+  const FEEDBACK_EMAIL = 'AstralGamer444@gmail.com';
+  const feedbackLink = document.getElementById('feedbackLink');
+  if (feedbackLink) {
+    const subject = `Rocket Rush feedback (${GAME_VERSION})`;
+    const body = [
+      'What happened, or what would you like to see?',
+      '',
+      '',
+      '---',
+      `Version: ${GAME_VERSION}`,
+      `Device: ${navigator.userAgent}`,
+    ].join('\n');
+    feedbackLink.href = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
 
   // Render version from the single source of truth (GAME_VERSION above)
   if (versionBadge) versionBadge.textContent = GAME_VERSION;

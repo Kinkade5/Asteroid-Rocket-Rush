@@ -1,7 +1,7 @@
 # Rocket Rush
 
 Flappy-style web game: dodge asteroid pairs, collect coins, grab powerups.
-Mobile-first, PWA-enabled. Currently at v0.43.0.
+Mobile-first, PWA-enabled. Currently at v0.44.0.
 Shipping on Google Play as a TWA (`com.astralgamer.rocketrush`) — in closed testing.
 
 Architecture note (v0.24.0): no longer purely single-file — the global
@@ -18,7 +18,7 @@ Live: https://asteroidrocketrush.netlify.app
 
 Single-file game. No build step, no framework.
 
-- **`index.html`** — HTML + `<style>` + `<script>` all inline. ~9,980 lines. The entire game.
+- **`index.html`** — HTML + `<style>` + `<script>` all inline. ~10,030 lines. The entire game.
 - **`sw.js`** — Service worker. `CACHE_NAME` must bump on every release.
 - **`manifest.json`** — PWA manifest. Rarely changes.
 
@@ -79,7 +79,7 @@ Inside `index.html`:
 | `rocketRushCoinDoubler` | v0.38.0 — `{runs, day, grants}` for the dormant rewarded-ad coin doubler |
 | `rocketRushSkillTreeGrandfathered` | v0.39.0 — lines exempt from tree edges (written only once the tree is live) |
 
-## Recent history (v0.18.0 → v0.43.0)
+## Recent history (v0.18.0 → v0.44.0)
 
 1. **v0.18.0**: Rebuilt "Deflection Field" (repulsion) into "Guidance System" (gap centering).
 2. **v0.19.0**: Added velocity damping to fix oscillation.
@@ -765,6 +765,34 @@ Inside `index.html`:
       false positives (TORPEDO, COCKPIT, NIGERIA… are rejected), locking
       `?playtest=1` out of production, the invisible kill floor on tall
       phones, and getting tests into the repo.
+33. **v0.44.0**: **SEND FEEDBACK button** in Settings — built for the
+    production-access review, which was denied twice.
+    - **Why it exists**: Google's application asks how tester feedback was
+      collected and what changed because of it. Until now the honest answer
+      was "testers texted Brent", and nothing inside the app invited a
+      report at all. This is the in-app channel.
+    - **A plain `mailto:` link, on purpose.** The game sends nothing itself:
+      no form, no endpoint, no new Netlify function. The tester's own email
+      app opens with a draft and *they* press send. That keeps
+      `privacy.html` true as written ("no accounts, sign-ins, or contact
+      details" collected by the game) and the Data Safety form unchanged —
+      a feedback endpoint would have meant re-declaring both mid-review.
+      Address is the one already published in the privacy policy.
+    - **The draft is pre-filled** with `GAME_VERSION` and
+      `navigator.userAgent`, built in JS from the single version constant
+      so it can never go stale. Those two lines are what every bug report
+      so far was missing ("which build?" was the whole point of the
+      v0.28.4 diagnostic badge). The tester sees them and can delete them.
+      The static `href` in the markup is only the no-JS fallback.
+    - Sits above the privacy link and is styled as a real button, unlike
+      that link — the privacy link is deliberately quiet, this is a call to
+      action.
+    - Browser-verified: renders in Settings, `href` decodes to the expected
+      subject/body, no console errors. **Not confirmed on a phone** — in
+      the TWA the link has to hand off from the custom tab to an email app,
+      which is the one step a desktop engine can't show.
+    - Companion doc: `play-store-production-application.md` — draft answers
+      for the third application, plus the pre-apply checklist.
 
 Guidance tuning knobs in one block, all single-line edits:
 
