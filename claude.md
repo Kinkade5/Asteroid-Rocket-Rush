@@ -1,7 +1,7 @@
 # Rocket Rush
 
 Flappy-style web game: dodge asteroid pairs, collect coins, grab powerups.
-Mobile-first, PWA-enabled. Currently at v0.42.0.
+Mobile-first, PWA-enabled. Currently at v0.43.0.
 Shipping on Google Play as a TWA (`com.astralgamer.rocketrush`) — in closed testing.
 
 Architecture note (v0.24.0): no longer purely single-file — the global
@@ -18,7 +18,7 @@ Live: https://asteroidrocketrush.netlify.app
 
 Single-file game. No build step, no framework.
 
-- **`index.html`** — HTML + `<style>` + `<script>` all inline. ~5185 lines. The entire game.
+- **`index.html`** — HTML + `<style>` + `<script>` all inline. ~9,980 lines. The entire game.
 - **`sw.js`** — Service worker. `CACHE_NAME` must bump on every release.
 - **`manifest.json`** — PWA manifest. Rarely changes.
 
@@ -79,7 +79,7 @@ Inside `index.html`:
 | `rocketRushCoinDoubler` | v0.38.0 — `{runs, day, grants}` for the dormant rewarded-ad coin doubler |
 | `rocketRushSkillTreeGrandfathered` | v0.39.0 — lines exempt from tree edges (written only once the tree is live) |
 
-## Recent history (v0.18.0 → v0.29.0)
+## Recent history (v0.18.0 → v0.43.0)
 
 1. **v0.18.0**: Rebuilt "Deflection Field" (repulsion) into "Guidance System" (gap centering).
 2. **v0.19.0**: Added velocity damping to fix oscillation.
@@ -655,6 +655,116 @@ Inside `index.html`:
     - Harness grew to 59 checks with source-level assertions for all of the
       above, including that the dismiss no longer sets `inputLockUntil` and
       that it always registers a release listener.
+32. **v0.43.0**: **Bug batch** — the eight bugs reproduced in the
+    full-project review, fixed in one PR. Each was reproduced first in an
+    instrumented copy of the game and re-run against the fix.
+    - **Gameplay timers no longer run on the wall clock.** Shield iFrames,
+      the Phoenix floor grace and the Nova coin homing window were
+      `performance.now()` deadlines, so they kept expiring while the game
+      was frozen. Pause mid-iFrame (or get auto-paused by a phone call, or
+      have a tutorial card open) and the protection ran out behind the
+      pause screen: the player resumed still overlapping the asteroid and
+      lost a *second* shield to one collision (reproduced 2 → 1 → 0). All
+      three are now "ms left" counters burned down in `update()`
+      (`shieldIFrameMs`, `phoenixFloorGraceMs`, per-coin `homingMs`) — the
+      convention the powerup timers already followed, where *not calling
+      `update()`* is what holds a timer. iFrame and grace are decremented
+      at the **top** of `update()`, ahead of the checks that read them, so
+      a window armed in frame N is first charged frame N+1's time and the
+      durations match the old deadlines (measured: 54 frames for 900ms).
+      **Rule: no gameplay timer reads `performance.now()`.** What still
+      does is input locks, the tutorial read-lock and render pulses.
+    - **END RUN banks the run.** Quitting from the pause screen went
+      straight to `abandonRunToMenu()` and silently discarded everything
+      (reproduced: 1,234 coins in hand, 0 banked). It now settles through
+      `gameOver({ quit: true })` — the *same* pipeline a crash uses (bests,
+      Master unlock, wallet, lifetime, ✦, leaderboard, results screen)
+      minus the explosion, with the title reading RUN ENDED. One pipeline
+      on purpose: a second, quieter copy of the banking code would drift.
+      State is still `DEAD` (the results screen, RETRY, back button and
+      keyboard all key off it); `endedByQuit` only tells `render()` to keep
+      drawing the rocket. Two cases still go straight to the menu: the
+      tutorial (banks nothing by design) and a run with nothing in it yet
+      (no score, coins or pairs) — nothing to settle, and settling would
+      spend a coin-doubler charge on an empty run. The pause button is
+      relabelled **QUIT → END RUN**, since it now lands on a screen that
+      has its own QUIT. Android back from pause does the same, so the path
+      is back → pause, back → results, back → menu. No economy change: a
+      quit banks exactly what crashing at that moment would have.
+    - **Thrust tracks what is held, not the last event.** Every release
+      used to set `thrusting = false`, which is only right with one input
+      at a time: with two thumbs down, lifting either cut thrust under the
+      other, and nothing re-reads a finger that is already pressed. Now
+      each source records its own hold (`heldPointers`, `activeTouches`,
+      `keyHeld`, `cardDismissHold`) and a release calls
+      `refreshThrustHold()`. Presses still set `thrusting` directly, so
+      "hold through the countdown and thrust is live at GO" is unchanged.
+      `activeTouches` is *read from* `targetTouches` on every touch event
+      rather than counted, so it cannot drift; touch-type pointers are
+      deliberately kept out of `heldPointers` wherever touch events exist,
+      because a per-contact pointerId would sit there forever if its
+      pointerup went missing. `clearThrustHolds()` replaces the scattered
+      `thrusting = false; keyHeld = false` pairs (pause, lesson card,
+      death, run start, menu, blur/hidden).
+    - **Space/ArrowUp respect focus and overlays.** The key handler treated
+      them as game input wherever focus was: typing a space into the
+      leaderboard name box called `startGame()` and threw away the
+      unsubmitted score (and `preventDefault()` ate the space). It also
+      launched a run *underneath* an open shop, because the shop, settings
+      and leaderboard are overlays on `STATE.MENU`, not states. Now text
+      fields keep their keys (`isTypingTarget`) and MENU only launches when
+      the start screen is frontmost (`startScreenIsFrontmost`).
+    - **Only a press carries a dismissed lesson card into thrust.**
+      v0.42.0 set `thrusting = true` on every dismissal and relied on a
+      one-shot pointerup listener to clear it — but Esc and the Android
+      back button also dismiss, and with no pointer down no release ever
+      came: thrust stuck on. `dismissTutorialCard(fromPointer)` now only
+      registers a hold for the scrim tap. **Supersedes v0.42.0's "always
+      registers a release listener"** — that is now true only for a press.
+    - **The coach derives its step instead of counting.** `coachIdx++`
+      assumed the player only moves forward; and "found by querySelector"
+      was taken to mean "on screen", though the shop hides panes with a
+      class and leaves their markup in place. Together: browse Shield once
+      before the tutorial and the coach skipped its SHIELD step and drew
+      the ring around a `display:none` button (a 12px box in the corner).
+      `isShown()` gates both step completion and the ring, and
+      `coachStepIndex()` re-derives the step from game state every tick —
+      the v0.41.0 "poll real state" idea applied to the flow position, so
+      the coach follows the player backward too. The goal (hull tier above
+      where they started — `hull > 0` wrongly congratulated returning T1/T2
+      players on arrival) outranks the route and latches the outro. The
+      900ms post-tutorial start is now a cancellable timer and refuses to
+      fire outside MENU, so a quick LAUNCH can't end up with the coach
+      pinned over the run.
+    - **Powerup badges are rebuilt only when their structure changes.** The
+      duration bar's `scaleX()` was baked into the HTML string, so the
+      string differed every frame and the whole strip was re-created 60
+      times a second — which also restarted the `.expiring` CSS animation
+      each frame, so the "about to run out" blink never played at all. Bar
+      widths are now written onto the surviving nodes.
+    - **Storage that cannot throw.** With site data blocked, touching
+      `window.localStorage` throws, and a few top-level reads were outside
+      try/catch — one throw during init and the game never booted. The
+      first statement in the IIFE now **shadows `localStorage`** with a shim
+      that never throws, so all ~60 existing call sites (and future ones)
+      are safe by construction rather than by remembering a try/catch.
+      Refused writes land in an in-memory overlay, so a session still works
+      end to end; `storagePersists` drives a one-line amber notice on the
+      menu, because otherwise a player could grind a session of upgrades
+      and lose them on the next launch without being told why.
+    - Verified on the final build: 86 checks stepping the real game in an
+      instrumented copy, 87 with touch events present, 7 with storage
+      forced to throw, plus 19 Node checks running the real shim against
+      hostile stores (blocked, null, read-only, failing mid-session), and a
+      boot/launch smoke test of the unmodified file. **Those harnesses
+      still live outside the repo** — there are no tests or CI here yet.
+    - **Not confirmed on a real phone.** The two-thumb fix was exercised
+      with synthetic touch events in a desktop engine; the device check is
+      Brent's.
+    - Left for later, from the same review: the leaderboard name filter's
+      false positives (TORPEDO, COCKPIT, NIGERIA… are rejected), locking
+      `?playtest=1` out of production, the invisible kill floor on tall
+      phones, and getting tests into the repo.
 
 Guidance tuning knobs in one block, all single-line edits:
 
