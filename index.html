@@ -546,6 +546,9 @@
     font-size: 13px;
     color: #6b75a8;
   }
+  /* v0.43.0 — the start-screen hint doubles as the "storage is blocked,
+     progress won't be saved" notice; amber so it isn't read as flavour text. */
+  .hint.hint-warn { color: #ffb84d; }
   /* === Game over screen === */
   .gameover-title {
     font-size: clamp(24px, 6vw, 34px);
@@ -2090,11 +2093,13 @@
       <div class="scoreboard-tease">🔒 Something awaits...</div>
     </div>
     <div class="hint" id="startHint">Hold to thrust • Tap to boost</div>
-    <div class="version-badge" id="versionBadge">v0.42.0</div>
+    <div class="version-badge" id="versionBadge">v0.43.0</div>
   </div>
   <div id="gameOverScreen" class="overlay hidden gone">
     <div class="gameover-tier" id="gameoverTier"></div>
-    <div class="gameover-title">GAME OVER</div>
+    <!-- v0.43.0 — id added: reads "RUN ENDED" instead when the run was ended
+         from the pause screen rather than by a crash. Set in gameOver(). -->
+    <div class="gameover-title" id="gameoverTitle">GAME OVER</div>
     <div class="stats-row">
       <div class="stat-card">
         <div class="stat-label">SCORE</div>
@@ -2243,11 +2248,16 @@
   <!-- Pause overlay (v0.26.0 — Play Store Phase A). Opened by the Android
        back button, Esc, or the tab losing visibility mid-run. The world
        freezes (STATE.PAUSED) behind the scrim; RESUME re-runs the 3-2-1
-       countdown without the launch burst so nobody dies to an unpause. -->
+       countdown without the launch burst so nobody dies to an unpause.
+       v0.43.0 — QUIT became END RUN. It now settles the run (coins, bests,
+       leaderboard) and lands on the results screen rather than silently
+       discarding everything, so the label says what the button does — and
+       the flow no longer reads QUIT, then QUIT again. See
+       quitRunFromPause() in JS. -->
   <div id="pauseScreen" class="overlay pause-screen hidden gone">
     <div class="pause-title">PAUSED</div>
     <div class="btn-row">
-      <button class="btn btn-secondary" id="pauseQuitBtn">QUIT</button>
+      <button class="btn btn-secondary" id="pauseQuitBtn">END RUN</button>
       <button class="btn" id="pauseResumeBtn">RESUME ▶</button>
     </div>
   </div>
@@ -2287,9 +2297,65 @@
 <script>
 (() => {
   // ======================================================================
+  // v0.43.0 — STORAGE THAT CANNOT THROW
+  // ======================================================================
+  // Shadows the global `localStorage` for everything inside this IIFE.
+  //
+  // Why: with site data blocked (Chrome's "block all cookies", some embedded
+  // WebViews, hardened private modes) merely TOUCHING window.localStorage
+  // throws a SecurityError. Most call sites here are wrapped in try/catch,
+  // but a handful of top-level reads were not (the saved difficulty, the
+  // wallet, the Star balance, the leaderboard name...), and one uncaught
+  // throw while the script is still initialising kills all of it: no menu
+  // handlers, no game loop. Reproduced with storage forced to throw — the
+  // page never booted.
+  //
+  // Shadowing the name rather than wrapping each read is deliberate. Every
+  // existing call site — and every future one — is safe by construction
+  // instead of depending on somebody remembering a try/catch. Same idea as
+  // isCapstoneActive() and masterAssistTier(): put the rule in one
+  // chokepoint that a new call site cannot route around.
+  //
+  // Reads and writes degrade separately. A store that reads but refuses
+  // writes (quota, older private modes) still serves the real save, and
+  // the refused writes land in an in-memory overlay so the session itself
+  // behaves normally — a purchase still takes effect, it just won't survive
+  // a reload. `storagePersists` records which world we're in so the menu
+  // can say so (see the init block at the bottom of this script).
+  let storagePersists = false;
+  const localStorage = (() => {
+    let real = null;
+    try {
+      real = window.localStorage;          // the access itself can throw
+      const probe = '__rocketRushProbe';
+      real.setItem(probe, '1');
+      real.removeItem(probe);
+      storagePersists = true;
+    } catch (_) { /* blocked or read-only — handled per call below */ }
+    const overlay = new Map();             // writes the real store refused
+    return {
+      getItem(key) {
+        if (overlay.has(key)) return overlay.get(key);
+        try { return real ? real.getItem(key) : null; } catch (_) { return null; }
+      },
+      setItem(key, value) {
+        const v = String(value);
+        try {
+          if (real) { real.setItem(key, v); overlay.delete(key); return; }
+        } catch (_) { /* fall through to the overlay */ }
+        overlay.set(key, v);
+      },
+      removeItem(key) {
+        overlay.delete(key);
+        try { if (real) real.removeItem(key); } catch (_) {}
+      },
+    };
+  })();
+
+  // ======================================================================
   // VERSION — bump this when you ship a change. Shown on the main menu.
   // ======================================================================
-  const GAME_VERSION = 'v0.42.0';
+  const GAME_VERSION = 'v0.43.0';
 
   // ======================================================================
   // PHASE 2 — MASTER SHOP & NG+ SCAFFOLDING (feature-flagged, hidden)
@@ -3162,6 +3228,7 @@
   const difficultyRow = document.getElementById('difficultyRow');
   const tierBadge = document.getElementById('tierBadge');
   const gameoverTier = document.getElementById('gameoverTier');
+  const gameoverTitle = document.getElementById('gameoverTitle'); // v0.43.0 — GAME OVER vs RUN ENDED
   const unlockToast = document.getElementById('unlockToast');
   // v0.16.0 — one-time "SHOP MAXED!" celebration toast
   const shopMaxedToast = document.getElementById('shopMaxedToast');
@@ -5019,7 +5086,7 @@
   // and the rocket simply rests on it until the player thrusts. That's what
   // the old -4.5 impulse was really approximating, minus the bounce.
   //
-  // Deliberately a Phoenix-only timer rather than reusing shieldIFrameUntil:
+  // Deliberately a Phoenix-only timer rather than reusing shieldIFrameMs:
   // the floor is supposed to kill through shields, and widening that to all
   // iFrames would quietly change every shield pop near the floor.
   // v0.33.0 — floor-save recovery. A small lift so the rocket visibly
@@ -5027,14 +5094,16 @@
   // kill — the lift alone is worth <200ms against gravity (see above).
   const PHOENIX_FLOOR_LIFT = 30;
   const PHOENIX_FLOOR_GRACE_MS = 900;
-  let phoenixFloorGraceUntil = 0;
+  // v0.43.0 — "ms left", burned down inside update(), not a wall-clock
+  // deadline. See the note on shieldIFrameMs for why.
+  let phoenixFloorGraceMs = 0;
   function attemptPhoenixSave(fromFloor = false) {
     if (!isCapstoneActive('phoenix_cell')) return false; // v0.30.0 — owner toggle
     if (phoenixUsedThisRun) return false;
     phoenixUsedThisRun = true;
     shieldCharges = Math.max(shieldCharges, 1);
     const iframeMs = getShieldIframeMs();
-    shieldIFrameUntil = performance.now() + iframeMs;
+    shieldIFrameMs = iframeMs;
     shieldPopEffect = 1;
     // v0.33.0 — catch, don't bounce. See the block comment above.
     rocket.vy = 0;
@@ -5042,7 +5111,7 @@
       // Lift clear of the kill line, then hold the floor harmless briefly
       // so the player has a real window to thrust. See the block comment.
       rocket.y = Math.min(rocket.y, BASE_H - rocket.r - PHOENIX_FLOOR_LIFT);
-      phoenixFloorGraceUntil = performance.now() + PHOENIX_FLOOR_GRACE_MS;
+      phoenixFloorGraceMs = PHOENIX_FLOOR_GRACE_MS;
     }
     shake = Math.max(shake, 14);
     // Orange/gold fire burst — reads "phoenix", distinct from the cyan
@@ -5082,7 +5151,22 @@
 
   // Shield system — starting value set by reset() from current tier's config
   let shieldCharges = 0;
-  let shieldIFrameUntil = 0;
+  // v0.43.0 — post-hit invulnerability as "ms left", decremented inside
+  // update(). It used to be a wall-clock deadline (shieldIFrameUntil =
+  // performance.now() + ms).
+  //
+  // The wall clock keeps running while the game doesn't. Pause mid-iFrame —
+  // or get auto-paused by a phone call, or have a tutorial card open — and
+  // the protection expired behind the pause screen: the player resumed
+  // still overlapping the asteroid that had just hit them, with no
+  // invulnerability left, and lost a SECOND shield (or the run) to a single
+  // collision. Reproduced: 2 shields → 1 on the hit → 0 on resume.
+  //
+  // Frame-driven is the convention the powerup timers already follow, and
+  // it is what makes loop()'s frozen branch safe: not calling update() is
+  // exactly what holds a timer. The Phoenix floor grace and the Nova coin
+  // homing window had the same flaw and moved with this one.
+  let shieldIFrameMs = 0;
   let shieldPopEffect = 0;
   // v0.22.0 — Phoenix Cell once-per-run latch. Set by attemptPhoenixSave(),
   // cleared in reset(). Lives with the shield state since Phoenix is
@@ -5106,6 +5190,45 @@
 
   let shake = 0;
   let thrusting = false;
+  // v0.43.0 — WHAT is holding thrust, not just "was the last event a press".
+  //
+  // `thrusting` used to be flipped directly by every input event: any press
+  // set it true, any release set it false. That is only correct with one
+  // input at a time. Rest two thumbs on the screen and lift EITHER, and the
+  // release cut thrust while the other thumb was still down — and because
+  // nothing re-reads a finger that is already pressed, the rocket fell
+  // until the player lifted and re-tapped. Two-thumb grips hit this
+  // constantly: the second thumb lands just before the first leaves. Same
+  // story for mouse + Space on desktop.
+  //
+  // So each source records its own hold, and a RELEASE recomputes
+  // `thrusting` from everything still held. Presses still set `thrusting`
+  // directly — a press always means thrust, in any state — which keeps the
+  // long-standing contract that holding through the countdown means thrust
+  // is live the instant PLAY begins.
+  const heldPointers = new Set(); // pointerIds pressed on the canvas (mouse / pen — see handlePointerDown)
+  const TOUCH_EVENTS = 'ontouchstart' in window;
+  let activeTouches = 0;          // fingers on the canvas, re-read from every touch event
+  let keyHeld = false;            // Space / ArrowUp (declared here now, was by the key handlers)
+  let cardDismissHold = false;    // the press that closed a tutorial card, until it lifts
+  function refreshThrustHold() {
+    thrusting = keyHeld || cardDismissHold || heldPointers.size > 0 || activeTouches > 0;
+  }
+  // Forget every hold. Used wherever the game deliberately drops thrust and
+  // wants a fresh press (pause, lesson card, death, run start, menu), and
+  // when focus is lost — the matching release events may never arrive, and
+  // a hold nobody releases would read as "still pressed" for good.
+  function clearThrustHolds() {
+    heldPointers.clear();
+    activeTouches = 0;
+    keyHeld = false;
+    cardDismissHold = false;
+    thrusting = false;
+  }
+  // v0.43.0 — true while STATE.DEAD was entered by END RUN (pause screen)
+  // rather than a crash. Only render() reads it: nothing exploded, so the
+  // rocket stays drawn behind the results screen. See gameOver().
+  let endedByQuit = false;
 
   function initStars() {
     stars = [];
@@ -5185,14 +5308,14 @@
     // cadence applies to the first powerup too, not just later ones.
     nextPowerupPair = Math.max(2, Math.round(getPowerupEveryPairs() * 0.8));
     shieldCharges = getStartingShields();
-    shieldIFrameUntil = 0;
+    shieldIFrameMs = 0;
     shieldPopEffect = 0;
     // v0.37.0 — clear the opening gravity ramp. beginCountdown() arms it at
     // the moment PLAY starts; zeroing here means an abandoned run can't leave
     // it primed for whatever happens next.
     launchEaseLeftMs = 0;
     phoenixUsedThisRun = false; // v0.22.0 — re-arm Phoenix Cell each run
-    phoenixFloorGraceUntil = 0; // v0.33.0 — never carry grace across runs
+    phoenixFloorGraceMs = 0;    // v0.33.0 — never carry grace across runs
     multMilestoneShown = 0;     // v0.22.0 — re-arm multiplier popups each run
     focusTime = 0;
     focusTimeMax = 0;
@@ -5202,7 +5325,8 @@
     blastRings = [];
     lastPowerupType = null;
     shake = 0;
-    thrusting = false;
+    clearThrustHolds();  // v0.43.0 — was `thrusting = false`; a run starts with nothing held
+    endedByQuit = false; // v0.43.0
     initStars();
     initPlanets();
   }
@@ -5479,7 +5603,9 @@
       collected: false,
       collectAnim: 0,
       homing: true,
-      homingUntil: performance.now() + NOVA_HOMING_MS,
+      // v0.43.0 — ms left, burned down in update(). Was a wall-clock
+      // deadline, which a pause could run out while the coin sat frozen.
+      homingMs: NOVA_HOMING_MS,
     });
   }
 
@@ -5617,6 +5743,17 @@
     // The important thing is that if the user is HOLDING through a state change
     // (e.g. clicks LAUNCH and keeps holding), the thrust is already live when
     // PLAY begins.
+    // v0.43.0 — and remember WHICH pointer went down, so that its release
+    // only ends thrust if nothing else is still held (refreshThrustHold()).
+    // Fingers are left to the touch handlers wherever touch events exist:
+    // those count via targetTouches, which re-syncs on every event, whereas
+    // a touch pointerId is unique per contact and would sit in this set for
+    // good if its pointerup ever went missing — thrust stuck on. The mouse
+    // can't go stale that way: it reuses one id, so its next release clears
+    // it.
+    if (!(TOUCH_EVENTS && e && e.pointerType === 'touch')) {
+      heldPointers.add(e && e.pointerId !== undefined ? e.pointerId : 'pointer');
+    }
     thrusting = true;
   }
 
@@ -5624,7 +5761,12 @@
     if (e && e.pointerId !== undefined && canvas.releasePointerCapture) {
       try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
     }
-    thrusting = false;
+    // v0.43.0 — was an unconditional `thrusting = false`, which cut thrust
+    // when ONE of two held inputs lifted. Release this pointer and let
+    // whatever is still held decide.
+    if (e && e.pointerId !== undefined) heldPointers.delete(e.pointerId);
+    else heldPointers.clear();
+    refreshThrustHold();
   }
 
   canvas.addEventListener('pointerdown', handlePointerDown);
@@ -5651,39 +5793,77 @@
     // bail, so on the game's primary platform this is the ONLY handler
     // that sees the starting tap.
     if (state === STATE.READY) beginCountdown();
+    // v0.43.0 — count the fingers actually on the canvas. Read from the
+    // event (targetTouches = touches that began on this element and are
+    // still down) rather than incremented, so the count re-syncs on every
+    // touch event and cannot drift if one ever goes missing.
+    activeTouches = e.targetTouches ? e.targetTouches.length : 1;
     thrusting = true;
     // Clear the flag after a bit so a later pointerdown (e.g. from a mouse
     // plugged in) isn't permanently ignored.
     setTimeout(() => { touchHandled = false; }, 500);
   }, { passive: false });
 
-  canvas.addEventListener('touchend', (e) => {
+  // v0.43.0 — touchend/touchcancel used to set `thrusting = false` outright,
+  // so lifting one of two thumbs killed thrust under the other. Now a
+  // release only ends thrust when it was the last thing held. See the note
+  // on heldPointers / refreshThrustHold() next to `thrusting`.
+  function handleTouchRelease(e) {
     e.preventDefault();
-    thrusting = false;
-  }, { passive: false });
-
-  canvas.addEventListener('touchcancel', (e) => {
-    e.preventDefault();
-    thrusting = false;
-  }, { passive: false });
+    activeTouches = e.targetTouches ? e.targetTouches.length : 0;
+    refreshThrustHold();
+  }
+  canvas.addEventListener('touchend', handleTouchRelease, { passive: false });
+  canvas.addEventListener('touchcancel', handleTouchRelease, { passive: false });
 
   // Release thrust if the window loses focus or is hidden (notifications, tab switch)
-  window.addEventListener('blur', () => { thrusting = false; });
+  // v0.43.0 — and forget every recorded hold with it (clearThrustHolds):
+  // once focus is gone the matching release events may never be delivered.
+  window.addEventListener('blur', () => { clearThrustHolds(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) thrusting = false;
+    if (document.hidden) clearThrustHolds();
   });
 
   // Keyboard: hold Space/Up to thrust (parity with touch/mouse hold behavior).
   // Track the "held" state and drive `thrusting` from it so keyboard and
   // pointer inputs can't fight each other.
-  let keyHeld = false;
+  // v0.43.0 — `keyHeld` is declared next to `thrusting` now, with the other
+  // hold sources (see refreshThrustHold()).
+  //
+  // v0.43.0 — is a LAUNCH button actually on screen? STATE.MENU also covers
+  // the shop, settings and leaderboard (they are overlays, not states), so
+  // "state === MENU" alone let Space launch a run UNDERNEATH an open shop:
+  // the game sat in READY behind the overlay, HUD up, waiting for a tap the
+  // player had no way to know about.
+  function startScreenIsFrontmost() {
+    return startScreen.classList.contains('active')
+        && !(adSimScrim && adSimScrim.classList.contains('active'));
+  }
+  // v0.43.0 — typing is not flying. Space and ArrowUp inside a text field
+  // belong to the field. This handler used to treat them as game input
+  // wherever focus was: typing a space into the leaderboard name box on the
+  // results screen called startGame() — the screen vanished and the
+  // unsubmitted score with it — and preventDefault() meant the space never
+  // even reached the box. Names are allowed to contain spaces, so anyone
+  // entering a two-word name walked straight into it.
+  function isTypingTarget(el) {
+    if (!el || !el.tagName) return false;
+    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'
+        || el.tagName === 'SELECT' || el.isContentEditable === true;
+  }
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Space' || e.code === 'ArrowUp') {
+      // Ahead of preventDefault() on purpose: the key has to keep typing.
+      if (isTypingTarget(e.target)) return;
       e.preventDefault();
       if (e.repeat) return; // ignore OS key-repeat
       if (performance.now() < inputLockUntil) return;
       ensureAudio();
       if (state === STATE.MENU || state === STATE.DEAD) {
+        // v0.43.0 — only launch from the screen that has a LAUNCH button
+        // (see startScreenIsFrontmost). DEAD is deliberately not gated:
+        // its one overlay is the results screen, where Space is RETRY.
+        if (state === STATE.MENU && !startScreenIsFrontmost()) return;
         startGame();
         // If the user is still holding the key when PLAY begins, thrust is live.
         keyHeld = true;
@@ -5703,7 +5883,9 @@
   document.addEventListener('keyup', (e) => {
     if (e.code === 'Space' || e.code === 'ArrowUp') {
       keyHeld = false;
-      thrusting = false;
+      // v0.43.0 — was `thrusting = false`: letting go of the key must not
+      // cut thrust while a finger or the mouse is still holding it.
+      refreshThrustHold();
     }
   });
 
@@ -5830,7 +6012,7 @@
     tutorialCardEl.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       e.preventDefault();
-      dismissTutorialCard();
+      dismissTutorialCard(true); // v0.43.0 — a real press: it may carry into thrust
     });
   }
 
@@ -7335,8 +7517,7 @@
     tutorialCardEl.classList.add('active');
     // Drop thrust so a finger still down from the pickup doesn't hold the
     // rocket up (or slam it into the ceiling) while the card is read.
-    thrusting = false;
-    keyHeld = false;
+    clearThrustHolds(); // v0.43.0 — was thrusting/keyHeld = false; drops every hold source
     Audio.stopThrust();
     thrustSoundOn = false;
     state = STATE.TUTORIAL_INFO;
@@ -7365,7 +7546,10 @@
   // Dismiss the current lesson. The 'done' card is terminal: it ends the
   // tutorial and returns to the menu rather than resuming a run that has
   // nothing left to teach.
-  function dismissTutorialCard() {
+  // v0.43.0 — `fromPointer` says whether a finger/mouse press did the
+  // dismissing (the scrim tap) as opposed to Esc or the Android back
+  // button. Only a press can carry into thrust — see the note further down.
+  function dismissTutorialCard(fromPointer = false) {
     if (state !== STATE.TUTORIAL_INFO) return;
     // v0.37.0 — enforced read time. Guards EVERY dismissal route (scrim tap,
     // Esc, Android back) because they all funnel through here.
@@ -7394,24 +7578,46 @@
     // its pointerdown), so start thrust immediately; and re-arm the opening
     // gravity ramp so the world eases back in rather than resuming at
     // terminal velocity.
-    thrusting = true;
+    // (v0.43.0 — the thrust start itself moved below, behind a check that
+    // a press actually happened.)
     // The world froze mid-flight, so whatever downward velocity the rocket
     // had when the card opened would resume the instant it closes. Zero it
     // — a catch, not a boost, the same call v0.33.0's Phoenix Cell made.
     rocket.vy = 0;
     launchEaseLeftMs = getDifficulty().launchEaseMs || 0;
-    // The dismiss tap landed on the scrim, not the canvas, so the canvas's
-    // own pointerup/touchend will never fire for it. Without a one-shot
-    // release listener the thrust would stick on forever.
-    const release = () => {
-      thrusting = false;
-      document.removeEventListener('pointerup', release);
-      document.removeEventListener('touchend', release);
-      document.removeEventListener('pointercancel', release);
-    };
-    document.addEventListener('pointerup', release);
-    document.addEventListener('touchend', release);
-    document.addEventListener('pointercancel', release);
+    // v0.43.0 — only a PRESS carries into thrust.
+    //
+    // v0.42.0 set `thrusting = true` unconditionally and relied on a
+    // one-shot pointerup listener to clear it. But this function is also
+    // the Esc and Android-back route, and those have no pointer: nothing
+    // was down, so no release ever came and the listener never fired.
+    // Thrust stuck ON — the rocket pinned itself to the ceiling until the
+    // player happened to tap and lift. On a phone that is the back gesture,
+    // one of the most natural ways to close a card.
+    //
+    // The scrim tap now registers as a hold of its own (cardDismissHold)
+    // alongside the canvas holds, so its release ends thrust only if
+    // nothing else is down. Esc and back register nothing; the vy catch
+    // and the gravity ramp above still give the player time to react.
+    if (fromPointer) {
+      cardDismissHold = true;
+      // The dismiss tap landed on the scrim, not the canvas, so the
+      // canvas's own pointerup/touchend will never fire for it. Without a
+      // one-shot release listener the thrust would stick on forever.
+      const release = () => {
+        cardDismissHold = false;
+        refreshThrustHold();
+        document.removeEventListener('pointerup', release);
+        document.removeEventListener('touchend', release);
+        document.removeEventListener('pointercancel', release);
+      };
+      document.addEventListener('pointerup', release);
+      document.addEventListener('touchend', release);
+      document.addEventListener('pointercancel', release);
+    }
+    // Thrust is on exactly if something is held right now: the dismissing
+    // press, or a key the player kept down through the card.
+    refreshThrustHold();
   }
 
   // Finish: pay the one-time bonus, then back to the menu.
@@ -7441,7 +7647,15 @@
     // v0.41.0 — the tutorial taught the run loop; this teaches the
     // progression loop, which is the part that decides whether a new player
     // comes back. Delayed so the completion toast lands first.
-    setTimeout(startUpgradeCoach, 900);
+    // v0.43.0 — keep the handle so stopUpgradeCoach() can cancel a coach
+    // that hasn't appeared yet. Without it, tapping LAUNCH inside this
+    // 900ms window started a run and THEN the timer fired, pinning the
+    // coach's "open the SHOP" bubble over the new run.
+    if (coachStartTimer) clearTimeout(coachStartTimer);
+    coachStartTimer = setTimeout(() => {
+      coachStartTimer = null;
+      startUpgradeCoach();
+    }, 900);
   }
 
   // ======================================================================
@@ -7463,6 +7677,25 @@
   let coachSteps = [];
   let coachIdx = -1;
   let coachTimer = null;
+  let coachStartTimer = null;   // v0.43.0 — the post-tutorial delay, cancellable
+  let coachGoalReached = false; // v0.43.0 — latches the outro (see coachStepIndex)
+
+  // v0.43.0 — "exists in the DOM" is not "on screen".
+  //
+  // The shop hides its panes with a class and leaves their markup in place,
+  // so the Reinforced Hull card stays findable by querySelector long after
+  // the player has left the Shield list — and before they ever return to
+  // it, if they browsed there earlier in the session. The coach took
+  // "found" to mean "showing": it skipped the SHIELD step and drew its ring
+  // around a display:none element, i.e. a 12px box in the top-left corner
+  // of the screen, with the bubble pointing at nothing.
+  //
+  // getClientRects() is empty for anything not rendered; the closest()
+  // check covers an overlay that is mid-fade-out (still laid out for 250ms,
+  // but on its way to display:none).
+  function isShown(el) {
+    return !!el && el.getClientRects().length > 0 && !el.closest('.overlay.hidden');
+  }
 
   function coachShieldCost() {
     const tier = upgrades.shield.hull;
@@ -7497,24 +7730,32 @@
     // under ?playtest=1 turns the tree on, and step 2 hung.
     const buyBtn = () => document.querySelector(
       '#shopList [data-upgrade="shield_hull"], #shopSkillTree [data-upgrade="shield_hull"]');
+    const shopOpen = () => !shopScreen.classList.contains('hidden');
+    // v0.43.0 — the tier the player walked in with. `hull > 0` was only
+    // right for a first-timer: the tutorial is replayable, so a returning
+    // player sitting on T1 or T2 satisfied it before buying anything and
+    // was told "YOU ARE UPGRADED" the moment the list opened.
+    const startTier = tier;
 
     const openShop = {
       title: 'SPEND YOUR COINS',
       body: 'Coins buy permanent upgrades that carry into every run.',
       find: () => shopBtn,
-      done: () => !shopScreen.classList.contains('hidden'),
+      done: shopOpen,
     };
     const pickCategory = {
       title: 'SHIELD',
       body: 'Shields absorb asteroid hits. The best first buy for staying alive.',
       find: () => document.querySelector('#shopCategories [data-category="shield"]'),
-      done: () => !!buyBtn(),
+      // v0.43.0 — the card has to be SHOWN, not merely present (isShown).
+      done: () => shopOpen() && isShown(buyBtn()),
     };
     const buy = {
       title: 'REINFORCED HULL',
       body: `${coachShieldCost().toLocaleString()} coins for +1 shield at the start of every run.`,
       find: buyBtn,
-      done: () => upgrades.shield.hull > 0,
+      done: () => upgrades.shield.hull > startTier,
+      goal: true, // v0.43.0 — reaching this ends the flow, whatever route got there
     };
     const outro = {
       title: 'YOU ARE UPGRADED',
@@ -7536,8 +7777,13 @@
 
   function startUpgradeCoach() {
     if (!coachLayer) return;
+    // v0.43.0 — the coach guides MENU and shop navigation, so that is the
+    // only place it may start. Belt and braces with the cancellable start
+    // timer: if a run is already under way when this is called, do nothing.
+    if (state !== STATE.MENU) return;
     coachSteps = buildCoachSteps();
-    coachIdx = 0;
+    coachGoalReached = false;
+    coachIdx = coachStepIndex(); // v0.43.0 — wherever the player already is
     coachLayer.classList.add('active');
     renderCoachStep();
     if (coachTimer) clearInterval(coachTimer);
@@ -7549,6 +7795,8 @@
 
   function stopUpgradeCoach() {
     if (coachTimer) { clearInterval(coachTimer); coachTimer = null; }
+    // v0.43.0 — also cancel a coach that is still waiting to appear.
+    if (coachStartTimer) { clearTimeout(coachStartTimer); coachStartTimer = null; }
     coachIdx = -1;
     coachSteps = [];
     if (coachLayer) coachLayer.classList.remove('active');
@@ -7569,24 +7817,58 @@
     // nobody. Done once per step rather than every tick, so it doesn't fight
     // the player scrolling around.
     const t = step.find ? step.find() : null;
-    if (t && t.scrollIntoView) {
+    // v0.43.0 — only for a target that is actually on screen (isShown).
+    if (isShown(t) && t.scrollIntoView) {
       try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) { t.scrollIntoView(); }
     }
     coachTick();
   }
 
+  // v0.43.0 — which step SHOULD be showing, derived from game state on
+  // every tick, replacing a counter that could only go up.
+  //
+  // The counter (`coachIdx++` whenever a step's done() was true) assumed
+  // the player only ever moves forward. Back out of the Shield list, or
+  // close the shop, and the coach stayed on a later step pointing at
+  // something no longer on screen. Deriving the step is the v0.41.0 idea
+  // ("poll real state, never desync") taken one level further: the
+  // position in the flow is polled too.
+  //
+  //   - The first step whose done() is false is the current one, so the
+  //     coach follows the player backward as readily as forward.
+  //   - The goal outranks the route: once the upgrade is bought, show the
+  //     outro however the player got there — and latch it, so refunding
+  //     the hull afterwards doesn't walk the coach back to "buy it".
+  function coachStepIndex() {
+    const goalIdx = coachSteps.findIndex(s => s.goal);
+    if (goalIdx >= 0 && (coachGoalReached || coachSteps[goalIdx].done())) {
+      coachGoalReached = true;
+      return goalIdx + 1;
+    }
+    for (let i = 0; i < coachSteps.length; i++) {
+      const s = coachSteps[i];
+      if (!s.done || !s.done()) return i;
+    }
+    return coachSteps.length - 1;
+  }
+
   function coachTick() {
-    const step = coachSteps[coachIdx];
-    if (!step) { stopUpgradeCoach(); return; }
-    // Advance first, so a step whose condition was already true when it
+    if (coachIdx < 0) return;
+    // Re-derive first, so a step whose condition was already true when it
     // opened doesn't sit there asking for something already done.
-    if (step.done && step.done()) {
-      coachIdx++;
-      renderCoachStep();
+    const idx = coachStepIndex();
+    if (idx !== coachIdx) {
+      coachIdx = idx;
+      renderCoachStep(); // re-enters coachTick() once, now in agreement
       return;
     }
+    const step = coachSteps[coachIdx];
+    if (!step) { stopUpgradeCoach(); return; }
     const target = step.find ? step.find() : null;
-    if (target) {
+    // v0.43.0 — isShown(), not truthiness: a hidden target has an all-zero
+    // rect, which drew the ring as a 12px box in the corner. No visible
+    // target → no ring, bubble parked in its default spot (the else below).
+    if (isShown(target)) {
       // v0.42.0 — coordinate-space fix. getBoundingClientRect() is in
       // VIEWPORT coordinates, but the ring is absolutely positioned inside
       // #wrap, which is `min(100vw,480px) x min(100vh,800px)` and therefore
@@ -7713,7 +7995,7 @@
   // Go back to main menu (from game over via QUIT button)
   function goToMenu() {
     state = STATE.MENU;
-    thrusting = false;
+    clearThrustHolds(); // v0.43.0 — was `thrusting = false`
     // v0.34.0 — defence in depth. abandonRunToMenu() already clears this via
     // cancelCountdown(), but every route to the menu should leave no prompt
     // burned over it regardless of which state we came from.
@@ -7741,7 +8023,7 @@
     popups = [];
     particles = [];
     shieldCharges = getStartingShields();
-    shieldIFrameUntil = 0;
+    shieldIFrameMs = 0;
     shieldPopEffect = 0;
     focusTime = 0;
     focusTimeMax = 0;
@@ -7781,8 +8063,7 @@
     if (state !== STATE.PLAY) return;
     state = STATE.PAUSED;
     resuming = false;
-    thrusting = false;
-    keyHeld = false;
+    clearThrustHolds(); // v0.43.0 — was thrusting/keyHeld = false; drops every hold source
     Audio.stopThrust();
     thrustSoundOn = false;
     Audio.play.uiBack();
@@ -7809,6 +8090,38 @@
     hideOverlay(pauseScreen);
     goToMenu();
   }
+  // v0.43.0 — END RUN from the pause screen SETTLES the run instead of
+  // discarding it.
+  //
+  // Quitting used to go straight to abandonRunToMenu(): every coin picked
+  // up, any new best and any leaderboard-worthy score were thrown away
+  // without a word. Reproduced with 1,234 coins in hand — 0 banked. That
+  // punished exactly the player who has to stop (the bus arrived, the
+  // phone rang and auto-paused the game) and taught everyone else to crash
+  // on purpose rather than quit, which is a strange thing to train.
+  //
+  // So a paused run now ends through gameOver({ quit: true }) — the SAME
+  // settlement a crash gets (bests, wallet, lifetime, ✦, leaderboard,
+  // results screen), minus the explosion. One pipeline rather than a
+  // second, quieter copy of the banking code that would drift from it.
+  //
+  // Two cases keep the old straight-to-menu behaviour:
+  //   - the tutorial, which banks nothing by design (v0.36.0);
+  //   - a run with nothing in it yet (no score, coins or pairs). There is
+  //     nothing to settle, so a results screen full of zeros would only be
+  //     an extra tap — and settling would spend a coin-doubler charge on a
+  //     run that earned nothing.
+  // READY/COUNTDOWN abandons never come through here: those runs have not
+  // begun, and still use abandonRunToMenu() directly.
+  function quitRunFromPause() {
+    if (state !== STATE.PAUSED) return;
+    const nothingAtStake = score === 0 && runCoins === 0 && pairsPassed === 0;
+    if (tutorialActive || nothingAtStake) { abandonRunToMenu(); return; }
+    cancelCountdown();
+    resuming = false;
+    hideOverlay(pauseScreen);
+    gameOver({ quit: true });
+  }
   pauseResumeBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
     e.preventDefault();
@@ -7818,7 +8131,7 @@
     e.stopPropagation();
     e.preventDefault();
     Audio.play.uiBack();
-    abandonRunToMenu();
+    quitRunFromPause(); // v0.43.0 — was abandonRunToMenu(), which discarded the run
   });
 
   // Auto-pause when the app/tab is hidden mid-run (phone call, app switch,
@@ -7917,7 +8230,9 @@
     if (state === STATE.PAUSED) {
       if (resuming) return true; // swallow during the resume beat
       Audio.play.uiBack();
-      abandonRunToMenu();
+      // v0.43.0 — back from the pause screen ends the run the same way its
+      // END RUN button does: settled, not discarded.
+      quitRunFromPause();
       return true;
     }
     // v0.36.0 — a lesson card takes the back press itself: dismissing is
@@ -7950,32 +8265,51 @@
   });
   armBackTrap(); // arm on load
 
-  function gameOver() {
-    if (state !== STATE.PLAY) return;
+  // v0.43.0 — gameOver({ quit: true }) settles a run the player ENDED from
+  // the pause screen, as opposed to one that crashed (see
+  // quitRunFromPause()). Everything from the tutorial guard down — bests,
+  // Master unlock, coin banking, lifetime, ✦, leaderboard, results screen —
+  // is shared untouched; only the crash theatrics above it are skipped and
+  // the title reads RUN ENDED. The state is still DEAD: that is what the
+  // results screen, RETRY, the back button and the keyboard already key
+  // off, and a parallel "ENDED" state would have to be added to every one
+  // of those lists.
+  const QUIT_RESULTS_DELAY_MS = 300;
+  function gameOver(opts) {
+    const quit = !!(opts && opts.quit === true);
+    // A crash can only come from PLAY; an END RUN only from PAUSED.
+    if (state !== (quit ? STATE.PAUSED : STATE.PLAY)) return;
     state = STATE.DEAD;
-    thrusting = false;
-    keyHeld = false;
+    endedByQuit = quit;
+    clearThrustHolds(); // v0.43.0 — was thrusting/keyHeld = false; drops every hold source
     // Ignore input for 500ms after death — prevents accidental restart from
     // the tail end of whatever input was happening when the player crashed.
     // (e.g. mouse still held, key still held, finger still touching.) The
     // game-over overlay appears at 700ms, so by the time RETRY/QUIT are
     // visible, input is flowing normally again.
     inputLockUntil = performance.now() + 500;
-    shake = 18;
-    flashEl.style.opacity = String(0.6 * Accessibility.flashScale());
-    setTimeout(() => {
-      flashEl.style.opacity = '0';
-      flashEl.style.transition = 'opacity 0.4s';
-    }, 30);
+    // v0.43.0 — the crash theatrics belong to crashes. An ended run gets no
+    // shake, flash, explosion, haptic or death sting: nothing blew up.
+    if (!quit) {
+      shake = 18;
+      flashEl.style.opacity = String(0.6 * Accessibility.flashScale());
+      setTimeout(() => {
+        flashEl.style.opacity = '0';
+        flashEl.style.transition = 'opacity 0.4s';
+      }, 30);
 
-    addParticles(rocket.x, rocket.y, { n: 40, color: '#ff5a3c', speed: 5, life: 50, size: 3 });
-    addParticles(rocket.x, rocket.y, { n: 20, color: '#ffd86b', speed: 3, life: 40, size: 2 });
+      addParticles(rocket.x, rocket.y, { n: 40, color: '#ff5a3c', speed: 5, life: 50, size: 3 });
+      addParticles(rocket.x, rocket.y, { n: 20, color: '#ffd86b', speed: 3, life: 40, size: 2 });
 
-    // Haptic on death (mobile only — silently ignored on desktop)
-    if (navigator.vibrate) navigator.vibrate([30, 40, 80]);
+      // Haptic on death (mobile only — silently ignored on desktop)
+      if (navigator.vibrate) navigator.vibrate([30, 40, 80]);
+    }
     Audio.stopThrust();
     thrustSoundOn = false;
-    Audio.play.death();
+    if (!quit) Audio.play.death();
+    // v0.43.0 — set on every call, so a crash after an ended run reads
+    // GAME OVER again.
+    if (gameoverTitle) gameoverTitle.textContent = quit ? 'RUN ENDED' : 'GAME OVER';
 
     // v0.36.0 — dying in the tutorial is instructive (the floor really does
     // kill), but it must record NOTHING. Returning here skips every
@@ -8156,7 +8490,9 @@
         }, revealDelay);
         setTimeout(() => ngplusToast.classList.remove('show'), revealDelay + 2900);
       }
-    }, 700);
+    // v0.43.0 — an ended run has no death animation to sit through; a short
+    // beat just lets the pause screen finish fading before results arrive.
+    }, quit ? QUIT_RESULTS_DELAY_MS : 700);
   }
 
   // --- Drawing ---
@@ -8304,7 +8640,7 @@
     // Pulses more intensely during post-hit i-frame.
     // Layered effect during the brief "shield just popped" moment.
     const hasCharges = shieldCharges > 0;
-    const inIFrame = performance.now() < shieldIFrameUntil;
+    const inIFrame = shieldIFrameMs > 0; // v0.43.0 — frame-driven, see shieldIFrameMs
     if (hasCharges || inIFrame || shieldPopEffect > 0) {
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / (inIFrame ? 60 : 180));
       const baseR = 22 + pulse * (inIFrame ? 6 : 2);
@@ -8795,6 +9131,19 @@
       launchEaseLeftMs = Math.max(0, launchEaseLeftMs - dt * (1000 / 60));
     }
 
+    // v0.43.0 — shield iFrames and the Phoenix floor grace burn down here
+    // too (they were wall-clock deadlines — see the note on shieldIFrameMs).
+    // Done at the TOP of update(), ahead of the collision and floor checks
+    // that read them: a window armed during frame N is first charged with
+    // frame N+1's elapsed time, so the durations match the old deadlines.
+    // Raw dt, not sdt — real-time windows that Hyperfocus must not stretch.
+    if (shieldIFrameMs > 0) {
+      shieldIFrameMs = Math.max(0, shieldIFrameMs - dt * (1000 / 60));
+    }
+    if (phoenixFloorGraceMs > 0) {
+      phoenixFloorGraceMs = Math.max(0, phoenixFloorGraceMs - dt * (1000 / 60));
+    }
+
     // Hold-to-thrust — rocket physics run on raw dt, unscaled by Hyperfocus
     if (state === STATE.PLAY && thrusting) {
       rocket.vy += thrust * dt;
@@ -8922,7 +9271,12 @@
       // This guarantees Nova's coin burst always feels satisfying regardless
       // of magnet powerup status or range.
       if (c.homing && !c.collected) {
-        if (performance.now() >= c.homingUntil) {
+        // v0.43.0 — frame-driven window (was performance.now() against a
+        // deadline), so a pause can't eat the burst while the coins sit
+        // frozen. Raw dt, not sdt: like the powerup timers this is a
+        // real-time window, so Hyperfocus doesn't stretch it.
+        c.homingMs -= dt * (1000 / 60);
+        if (c.homingMs <= 0) {
           c.homing = false;
         } else {
           const dx = rocket.x - c.x;
@@ -9076,7 +9430,7 @@
     // the Overcharged Shields upgrade (base 900ms → T3 2500ms). Overcharge
     // T3 additionally grants a brief magnet aura during iFrame so taking a
     // hit can still feel rewarding.
-    const inIFrame = performance.now() < shieldIFrameUntil;
+    const inIFrame = shieldIFrameMs > 0; // v0.43.0 — frame-driven, see shieldIFrameMs
     if (!inIFrame) {
       for (const a of asteroids) {
         if (circleRectOverlap(rocket.x, rocket.y, rocket.r, a.x + 4, a.y, a.w - 8, a.h)) {
@@ -9089,7 +9443,7 @@
             // killed by the next rock while reading a card.
             if (!tutorialActive) shieldCharges--;
             const iframeMs = getShieldIframeMs();
-            shieldIFrameUntil = performance.now() + iframeMs;
+            shieldIFrameMs = iframeMs;
             shieldPopEffect = 1;
             shake = Math.max(shake, 10);
             // Visual/haptic feedback — cyan burst
@@ -9150,7 +9504,7 @@
       // The rocket rests on the floor and flies back off it. Checked ahead
       // of the Phoenix path so a tutorial run never consumes the capstone.
       if (!tutorialActive && state === STATE.PLAY
-          && performance.now() >= phoenixFloorGraceUntil
+          && phoenixFloorGraceMs <= 0
           && !attemptPhoenixSave(true)) gameOver();
       // Land rather than sink — kill downward velocity so the rocket sits on
       // the floor instead of grinding into it.
@@ -9307,6 +9661,11 @@
     return dx * dx + dy * dy < cr * cr;
   }
 
+  // v0.43.0 — what the badge strip currently holds, so its DOM is rebuilt
+  // only when the STRUCTURE changes. See the note at the bottom of
+  // renderPowerupBadges().
+  let lastBadgeHtml = '';
+  let badgeBarEls = [];
   function renderPowerupBadges() {
     // Shield slots: pip count matches effective max shields (tier + Hull
     // upgrade); filled ones = available charges. With max at 6 (Fortress
@@ -9351,17 +9710,41 @@
     // class so CSS can apply the blink animation. Threshold is 1.5s so the
     // warning reads visually before the buff is actually gone.
     const WARN_MS = 1500;
+    // v0.43.0 — each bar's fill is collected here instead of being written
+    // into the markup (see below for why).
+    const barScales = [];
     function durBadge(type, timeLeft, maxDur) {
       const def = POWERUP_DEFS[type];
-      const pct = Math.max(0, timeLeft / maxDur);
+      barScales.push(Math.max(0, timeLeft / maxDur));
       const expiring = timeLeft < WARN_MS ? ' expiring' : '';
-      return `<div class="pu-badge ${type}${expiring}">${def.icon} ${def.label} <div class="pu-bar"><div style="transform:scaleX(${pct})"></div></div></div>`;
+      return `<div class="pu-badge ${type}${expiring}">${def.icon} ${def.label} <div class="pu-bar"><div></div></div></div>`;
     }
     if (focusTime  > 0) html += durBadge('slowmo', focusTime, focusTimeMax);
     if (doubleTime > 0) html += durBadge('double', doubleTime, getDoubleDuration());
     if (magnetTime > 0) html += durBadge('magnet', magnetTime, getMagnetDuration());
     if (shockTime  > 0) html += durBadge('shock',  shockTime,  SHOCK_DUR);
-    if (powerupsEl.innerHTML !== html) powerupsEl.innerHTML = html;
+    // v0.43.0 — rebuild only on a STRUCTURAL change; animate the bars in place.
+    //
+    // The bar's scaleX() used to be baked into this string, so the string
+    // differed on every frame a timed powerup was running and the whole
+    // strip was torn down and re-created 60 times a second. Besides the
+    // churn, that silently broke the `.expiring` warning: a CSS animation
+    // restarts from 0% each time its element is created, so the blink
+    // announcing "this buff is about to run out" never got past its first
+    // frame — the badge just sat there fully lit.
+    //
+    // Now the markup carries structure only (which badges, which pips,
+    // expiring or not) and is compared against the last string written,
+    // not read back out of the DOM. Bar widths go straight onto the
+    // surviving nodes.
+    if (html !== lastBadgeHtml) {
+      powerupsEl.innerHTML = html;
+      lastBadgeHtml = html;
+      badgeBarEls = powerupsEl.querySelectorAll('.pu-bar > div');
+    }
+    for (let i = 0; i < badgeBarEls.length; i++) {
+      badgeBarEls[i].style.transform = `scaleX(${barScales[i]})`;
+    }
   }
 
   function render(dt) {
@@ -9418,7 +9801,9 @@
     for (const c of coins) drawCoin(c);
     for (const p of powerups) drawPowerup(p);
     drawParticles();
-    if (state !== STATE.DEAD) drawRocket();
+    // v0.43.0 — a run ended from the pause screen is DEAD for bookkeeping,
+    // but nothing exploded: keep the rocket on screen behind the results.
+    if (state !== STATE.DEAD || endedByQuit) drawRocket();
     // Blast rings — expanding cyan circles from Reactive Shields pops.
     // Drawn after the rocket so the ring appears to emanate from it.
     for (const ring of blastRings) {
@@ -9550,6 +9935,18 @@
   renderDifficultySelector();  // build the 4 tiles (Master locked unless unlocked)
   refreshTutorialCta();  // v0.37.0 — promote the tutorial button until it's done
   refreshAdRewardUI();   // v0.38.0 — coin doubler button (hidden unless enabled)
+  // v0.43.0 — say so when progress can't be saved. The storage shim at the
+  // top of this script keeps the game fully playable with storage blocked,
+  // which makes it possible to grind a session's worth of upgrades and lose
+  // them all on the next launch without ever being told why. One honest
+  // line on the menu, in place of the control hint, costs nothing.
+  if (!storagePersists) {
+    const hintEl = document.getElementById('startHint');
+    if (hintEl) {
+      hintEl.textContent = "⚠ Storage is blocked — progress won't be saved";
+      hintEl.classList.add('hint-warn');
+    }
+  }
   if (revealOnLoad) {
     // Land the toast a beat after the menu paints so it reads clearly.
     setTimeout(() => {
