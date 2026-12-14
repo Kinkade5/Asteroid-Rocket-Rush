@@ -26,16 +26,22 @@
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
+  }
+  body {
     /* Respect safe areas in standalone/fullscreen mode (iOS notch, Android
        display cutouts). v0.26.0 — left/right added for Play Store (TWA)
        hardening: portrait cutouts are usually top/bottom, but rounded
-       corners and camera cutouts can intrude laterally on some devices. */
+       corners and camera cutouts can intrude laterally on some devices.
+       v0.45.0 — on body ONLY. This used to sit on the shared `html, body`
+       rule, so with border-box sizing the insets were subtracted twice and
+       the flex centre shifted; #wrap was also sized from 100vh/100vw, which
+       ignores the padding entirely. Net effect on a phone with insets: the
+       game box ran past the bottom of the screen by about the size of the
+       insets. #wrap below now sizes from body's padded content box. */
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
-  }
-  body {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -44,10 +50,11 @@
   }
   #wrap {
     position: relative;
-    width: min(100vw, 480px);
-    height: min(100vh, 800px);
+    /* v0.45.0 — % of body's content box (viewport minus safe-area insets),
+       was 100vw/100vh which overflowed whenever insets were non-zero. */
+    width: min(100%, 480px);
+    height: min(100%, 800px);
     aspect-ratio: 3/5;
-    max-height: 100vh;
     box-shadow: 0 0 80px rgba(100,150,255,0.15);
     border-radius: 12px;
     overflow: hidden;
@@ -2117,7 +2124,7 @@
       <div class="scoreboard-tease">🔒 Something awaits...</div>
     </div>
     <div class="hint" id="startHint">Hold to thrust • Tap to boost</div>
-    <div class="version-badge" id="versionBadge">v0.44.0</div>
+    <div class="version-badge" id="versionBadge">v0.45.0</div>
   </div>
   <div id="gameOverScreen" class="overlay hidden gone">
     <div class="gameover-tier" id="gameoverTier"></div>
@@ -2389,7 +2396,7 @@
   // ======================================================================
   // VERSION — bump this when you ship a change. Shown on the main menu.
   // ======================================================================
-  const GAME_VERSION = 'v0.44.0';
+  const GAME_VERSION = 'v0.45.0';
 
   // ======================================================================
   // PHASE 2 — MASTER SHOP & NG+ SCAFFOLDING (feature-flagged, hidden)
@@ -3360,7 +3367,7 @@
   // geometry are untouched.
   //
   // Per-tier windows (see DIFFICULTIES): tutorial 1400, beginner 1100,
-  // intermediate 600, expert 380, master 0. Master's `0` disables the ramp
+  // intermediate 480, expert 250, master 0. Master's `0` disables the ramp
   // entirely — its opening drop is part of the tier's identity.
   //
   // Frame-driven (decremented by dt in update) rather than wall-clock, so
@@ -4008,7 +4015,18 @@
   // === Persistent currency ===
   // bankedCoins: wallet, spent in the shop. Grows by runCoins at end of run.
   // runCoins: coins picked up in the current run (count, not score value).
-  let bankedCoins = parseInt(localStorage.getItem('rocketRushBankedCoins') || '0');
+  // v0.45.0 — every integer currency/ledger key loads through here. The old
+  // `parseInt(getItem(k) || '0')` had no NaN fallback, and NaN is sticky:
+  // one corrupted value ('abc', a hand-edit, a half-written save) became
+  // NaN, was saved back as the string "NaN", and stayed NaN on every launch.
+  // Worse, `bankedStars < cost` is false for NaN, so a NaN ✦ wallet let
+  // every Master purchase through for free. Anything non-finite or negative
+  // reads as 0.
+  function loadSaveInt(key) {
+    const n = parseInt(localStorage.getItem(key), 10);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  }
+  let bankedCoins = loadSaveInt('rocketRushBankedCoins');
   let runCoins = 0;
 
   // Upgrades — loaded from localStorage with a default shape. Using a
@@ -4270,7 +4288,7 @@
   // Named `bankedStars` (not just `stars`) for two reasons: (1) mirrors the
   // existing `bankedCoins` naming pattern, (2) avoids collision with the
   // pre-existing `stars` array used for the background starfield.
-  let bankedStars = parseInt(localStorage.getItem('rocketRushStars') || '0');
+  let bankedStars = loadSaveInt('rocketRushStars'); // v0.45.0 — NaN-safe
   function saveBankedStars() {
     try { localStorage.setItem('rocketRushStars', String(bankedStars)); } catch (_) {}
   }
@@ -4286,8 +4304,8 @@
   let lifetimeCoins = loadLifetimeCoins();
   function loadLifetimeCoins() {
     const raw = localStorage.getItem('rocketRushLifetimeCoins');
-    if (raw !== null) return parseInt(raw) || 0;
-    const seed = Math.max(0, parseInt(localStorage.getItem('rocketRushBankedCoins') || '0'));
+    if (raw !== null) return loadSaveInt('rocketRushLifetimeCoins'); // v0.45.0 — also rejects negatives
+    const seed = loadSaveInt('rocketRushBankedCoins');
     try { localStorage.setItem('rocketRushLifetimeCoins', String(seed)); } catch (_) {}
     return seed;
   }
@@ -4326,7 +4344,7 @@
   // load (retroactive) with no double-grants. v0.25.0's cheaper schedule only
   // ever raises the earned count, so returning players get owed stars, never
   // a clawback.
-  let meterStarsGranted = parseInt(localStorage.getItem('rocketRushMeterStarsGranted') || '0');
+  let meterStarsGranted = loadSaveInt('rocketRushMeterStarsGranted'); // v0.45.0 — NaN-safe
   function saveMeterStarsGranted() {
     try { localStorage.setItem('rocketRushMeterStarsGranted', String(meterStarsGranted)); } catch (_) {}
   }
@@ -5919,6 +5937,11 @@
         // (see startScreenIsFrontmost). DEAD is deliberately not gated:
         // its one overlay is the results screen, where Space is RETRY.
         if (state === STATE.MENU && !startScreenIsFrontmost()) return;
+        // v0.45.0 — ...but DEAD does need the results screen to actually be
+        // up. gameOver()'s input lock is 500ms and the screen appears at
+        // 700ms, so a press in that gap restarted the run before the player
+        // ever saw their score (and skipped its leaderboard prompt).
+        if (state === STATE.DEAD && !gameOverScreen.classList.contains('active')) return;
         startGame();
         // If the user is still holding the key when PLAY begins, thrust is live.
         keyHeld = true;
@@ -5953,9 +5976,41 @@
   const OVERLAY_FADE_MS = 250;
   let pendingHideTimers = new WeakMap();
 
+  // v0.45.0 — the overlay lock only undoes what it did itself. It used to set
+  // `disabled = !enabled` on every button, so showing an overlay re-enabled
+  // buttons that were disabled ON PURPOSE: the capped ad-reward button
+  // (refreshAdRewardUI runs before showOverlay on every menu return) and the
+  // shop's MAXED / LOCKED / can't-afford buttons. Now hiding marks only the
+  // buttons it actually disabled (`data-ovl-lock`), and showing releases only
+  // those. A button whose own logic disables it while its overlay is hidden
+  // goes through setButtonDisabled(), which drops the mark so the next show
+  // leaves it disabled.
   function setButtonsEnabled(overlayEl, enabled) {
     const buttons = overlayEl.querySelectorAll('button');
-    buttons.forEach(b => { b.disabled = !enabled; });
+    buttons.forEach(b => {
+      if (enabled) {
+        if (b.dataset.ovlLock) { delete b.dataset.ovlLock; b.disabled = false; }
+      } else if (!b.disabled) {
+        b.dataset.ovlLock = '1';
+        b.disabled = true;
+      }
+    });
+  }
+  // For a button's OWN enabled state (as opposed to the overlay lock above).
+  // Disabling wins immediately and is remembered across the next show;
+  // enabling a button that hideOverlay locked is deferred to that overlay's
+  // next show. (A button that was already self-disabled when its overlay
+  // hid carries no lock mark and is enabled immediately — harmless, since a
+  // hidden overlay is pointer-events:none and then display:none.)
+  function setButtonDisabled(btn, disabled) {
+    if (disabled) {
+      delete btn.dataset.ovlLock;
+      btn.disabled = true;
+    } else if (btn.dataset.ovlLock) {
+      // stays disabled until showOverlay releases the lock
+    } else {
+      btn.disabled = false;
+    }
   }
 
   function showOverlay(overlayEl) {
@@ -5984,11 +6039,15 @@
     setButtonsEnabled(overlayEl, false); // disable immediately, not after fade
     overlayEl.classList.add('hidden');
     overlayEl.classList.remove('active');
+    // v0.45.0 — clear an earlier hide's timer first. showOverlay only cancels
+    // the timer currently in the map, so hide → hide → show inside the fade
+    // window orphaned the first one, which then hid a now-visible overlay.
+    if (pendingHideTimers.has(overlayEl)) clearTimeout(pendingHideTimers.get(overlayEl));
     // After the fade completes, apply display:none to completely remove from
     // hit testing. If we're shown again before that, showOverlay cancels it.
     const t = setTimeout(() => {
       overlayEl.classList.add('gone');
-      pendingHideTimers.delete(overlayEl);
+      if (pendingHideTimers.get(overlayEl) === t) pendingHideTimers.delete(overlayEl);
     }, OVERLAY_FADE_MS + 20); // small safety margin past the CSS transition
     pendingHideTimers.set(overlayEl, t);
   }
@@ -7120,10 +7179,24 @@
   // tier the player last selected on the menu so it feels continuous.
   let lbCurrentTier = currentDifficultyId;
 
+  // v0.45.0 — every leaderboard request gives up after 8s. With no timeout a
+  // stalled connection (one bar of signal, a captive portal) left
+  // "Loading…" / "Submitting…" up until the browser's own network timeout,
+  // which can be minutes. An abort rejects like any other network failure,
+  // so it lands in the existing fail-soft paths (retry link, "Couldn't
+  // reach leaderboard") with nothing else changed. Feature-detected: older
+  // WebViews without AbortSignal.timeout just keep the old behaviour.
+  const LB_TIMEOUT_MS = 8000;
+  function lbSignal() {
+    return (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function')
+      ? AbortSignal.timeout(LB_TIMEOUT_MS) : undefined;
+  }
+
   // GET the board for a tier. Returns entries array, or throws on failure.
   async function fetchLeaderboard(tier) {
     const res = await fetch(`${LEADERBOARD_API}?tier=${encodeURIComponent(tier)}`, {
       method: 'GET', headers: { 'accept': 'application/json' },
+      signal: lbSignal(), // v0.45.0
     });
     if (!res.ok) throw new Error('fetch failed: ' + res.status);
     const data = await res.json();
@@ -7140,6 +7213,7 @@
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ tier, name, score, asteroids }),
+        signal: lbSignal(), // v0.45.0
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) return data && data.error ? { error: data.error } : null;
@@ -7185,12 +7259,19 @@
 
   // Fetch + render the current tier's rows (with loading / error / empty
   // states). Highlights the player's own rows by name.
+  // v0.45.0 — generation token, same idea as countdownGen. Tapping tier
+  // chips quickly put several requests in flight and whichever resolved
+  // LAST won, so a slow response for the previous tier could overwrite the
+  // rows under the newly selected chip. Only the newest request may render.
+  let lbLoadGen = 0;
   async function loadLbList() {
+    const gen = ++lbLoadGen;
     lbListEl.innerHTML = '<div class="lb-status">Loading…</div>';
     let entries;
     try {
       entries = await fetchLeaderboard(lbCurrentTier);
     } catch (_) {
+      if (gen !== lbLoadGen) return; // superseded — a newer load owns the list
       lbListEl.innerHTML =
         '<div class="lb-status">Couldn\'t load the leaderboard.<br>' +
         '<span class="lb-retry" id="lbRetry">Tap to retry</span></div>';
@@ -7200,6 +7281,7 @@
       });
       return;
     }
+    if (gen !== lbLoadGen) return; // v0.45.0 — superseded by a newer load
     if (!entries.length) {
       lbListEl.innerHTML = '<div class="lb-status">No scores yet — be the first! 🚀</div>';
       return;
@@ -7249,7 +7331,23 @@
   // Called from gameOver() when a run improves on your best SUBMITTED score
   // for the tier (v0.25.2). If a name is set, submits silently and shows the
   // earned rank; if not, shows an inline name field so you can join the board.
+  // v0.45.0 — the submission result line belongs to one run. A slow POST
+  // from the previous run could otherwise land after RETRY and write its
+  // rank onto the next run's results screen. Bumped on every game over that
+  // reaches this function (i.e. a run that beats the best submitted score);
+  // on other runs #lbResult is hidden, so a late write there is invisible
+  // until the next eligible run resets it. Every .then checks it.
+  let lbResultGen = 0;
+  // v0.45.0 — a real acceptance carries a `rank` key (null = submitted but
+  // outside the Top 100). Anything else the server sent back is a refusal.
+  // Both callers used to treat every non-'bad name' error object as success:
+  // an 'implausible score' 422 showed "Score submitted" AND called
+  // markSubmitted(), which then blocked resubmitting that score for good.
+  function lbSubmissionAccepted(result) {
+    return !!result && !result.error && Object.prototype.hasOwnProperty.call(result, 'rank');
+  }
   function handleLeaderboardOnGameOver(tier, score, asteroids) {
+    const gen = ++lbResultGen;
     lbResultRankEl.style.display = 'none';
     lbResultEntryEl.style.display = 'none';
     lbNameMsg.style.display = 'none';
@@ -7268,6 +7366,13 @@
       lbResultRankEl.style.display = '';
       lbResultRankEl.textContent = '🏆 Submitting…';
       submitScore(tier, playerName, score, asteroids).then(result => {
+        // v0.45.0 — a late result still records its own acceptance (that
+        // score DID go up; forgetting it would resubmit a duplicate row),
+        // but only the current run may write to the results screen.
+        if (gen !== lbResultGen) {
+          if (lbSubmissionAccepted(result)) markSubmitted(tier, score);
+          return;
+        }
         // v0.24.0 — a stored name can still bounce off the server filter
         // (e.g. saved before the rules tightened). Reopen the entry row so
         // the player can pick a compliant name without losing the run.
@@ -7277,6 +7382,7 @@
           return;
         }
         if (!result) { lbResultRankEl.textContent = '🏆 Couldn\'t reach leaderboard'; return; }
+        if (!lbSubmissionAccepted(result)) { lbResultRankEl.textContent = '🏆 Score not accepted'; return; } // v0.45.0
         markSubmitted(tier, score); // v0.25.2 — only re-submit on improvement
         lbResultRankEl.textContent = (result.rank != null)
           ? `🏆 Rank #${result.rank} on ${DIFFICULTIES[tier].name}!`
@@ -7334,7 +7440,13 @@
     // Drop focus + dismiss the on-screen keyboard so the result text is
     // immediately visible instead of hidden behind the keyboard.
     lbNameInput.blur();
+    const gen = lbResultGen; // v0.45.0 — see handleLeaderboardOnGameOver
     submitScore(tier, name, score, asteroids).then(result => {
+      if (gen !== lbResultGen) {
+        // Late result: keep its bookkeeping, skip the UI (see above).
+        if (lbSubmissionAccepted(result)) { savePlayerName(name); markSubmitted(tier, score); }
+        return;
+      }
       if (result && result.error === 'bad name') {
         // Server filter rejected it — reopen entry, don't save the name.
         lbResultRankEl.style.display = 'none';
@@ -7342,6 +7454,9 @@
         return;
       }
       if (!result) { lbResultRankEl.textContent = '🏆 Couldn\'t reach leaderboard'; return; }
+      // v0.45.0 — refused for a reason other than the name: don't save the
+      // name (it was never accepted) or mark the score as submitted.
+      if (!lbSubmissionAccepted(result)) { lbResultRankEl.textContent = '🏆 Score not accepted'; return; }
       savePlayerName(name); // only persist a name the server accepted
       markSubmitted(tier, score); // v0.25.2 — only re-submit on improvement
       lbResultRankEl.textContent = (result.rank != null)
@@ -7496,7 +7611,8 @@
       adRewardMain.textContent = 'DAILY LIMIT REACHED';
       adRewardSub.textContent = `Resets tomorrow · ${COIN_DOUBLER_MAX_DAILY} per day`;
     }
-    adRewardBtn.disabled = left <= 0;
+    // v0.45.0 — via setButtonDisabled so showOverlay can't undo the cap.
+    setButtonDisabled(adRewardBtn, left <= 0);
   }
 
   // Play the stand-in ad. Resolves true only if it ran to completion —
@@ -7926,7 +8042,8 @@
     if (isShown(target)) {
       // v0.42.0 — coordinate-space fix. getBoundingClientRect() is in
       // VIEWPORT coordinates, but the ring is absolutely positioned inside
-      // #wrap, which is `min(100vw,480px) x min(100vh,800px)` and therefore
+      // #wrap, which is at most 480x800 (v0.45.0: sized from the safe-area
+      // padded body, no longer from 100vw/100vh) and therefore
       // letterboxed on most phones — it does not start at 0,0. Positioning
       // viewport values inside that box offset the ring by #wrap's own
       // origin, which is why the highlight sat low and to one side on a real
@@ -8061,6 +8178,12 @@
     // leave 'tutorial' as the active tier. No-op outside the tutorial.
     endTutorialMode();
     refreshAdRewardUI();   // v0.38.0 — runs-left count changes after a run
+    // v0.45.0 — every return to the menu shows the real balance. The
+    // tutorial banks its 500-coin reward and comes straight here; nothing on
+    // that path refreshed the wallet, so the menu kept showing the old
+    // balance right as the upgrade coach asked the player to spend it. Cheap
+    // and idempotent, so it belongs on the chokepoint, not each caller.
+    refreshWalletUI();
     hideOverlay(gameOverScreen);
     showOverlay(startScreen);
     // Hide the unlock toast if it's still visible from a Master unlock
@@ -8201,6 +8324,27 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (state === STATE.PLAY) pauseGame();
+      // v0.45.0 — the two countdowns pause too. The 3-2-1 is a plain
+      // setTimeout chain; background timers are throttled but still fire,
+      // so hiding the app mid-countdown let it reach GO behind the launcher
+      // and the player came back to a live run already in progress, with no
+      // pause screen in between.
+      //   - launch countdown → back to READY: nothing before GO has touched
+      //     the run (beginCountdown applies the launch burst in its
+      //     onComplete), so the player simply taps to start again.
+      //   - resume countdown (PAUSED + resuming) → back to the pause screen,
+      //     exactly as if RESUME had never been pressed.
+      else if (state === STATE.COUNTDOWN) {
+        cancelCountdown();
+        clearThrustHolds();
+        state = STATE.READY;
+        readyPromptEl.classList.add('active');
+      } else if (state === STATE.PAUSED && resuming) {
+        cancelCountdown();
+        clearThrustHolds();
+        resuming = false;
+        showOverlay(pauseScreen);
+      }
       Audio.suspendAll();
     } else {
       Audio.wake();
@@ -8225,6 +8369,10 @@
   // Esc mirrors the Android back button for desktop players.
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    // v0.45.0 — ignore OS key-repeat. Holding Esc paused on the first
+    // keydown and the first auto-repeat (~500ms later) hit the PAUSED branch
+    // and resumed straight away.
+    if (e.repeat) return;
     if (state === STATE.PLAY) pauseGame();
     else if (state === STATE.PAUSED && !resuming) resumeGame();
     // v0.34.0 — pre-run states now bail to the menu, matching what
@@ -8255,7 +8403,15 @@
   function showBackExitHint() {
     backExitHint.classList.add('show');
     clearTimeout(backHintTimer);
-    backHintTimer = setTimeout(() => backExitHint.classList.remove('show'), 2000);
+    // v0.45.0 — the exit window now closes with the hint. It used to only
+    // hide the text: the trap stayed unarmed until something else re-armed
+    // it (opening an overlay or starting a run), so after one back press at
+    // the menu ANY later back press — minutes later, long after the hint
+    // was gone — exited the app with no warning. Re-arming is idempotent.
+    backHintTimer = setTimeout(() => {
+      backExitHint.classList.remove('show');
+      armBackTrap();
+    }, 2000);
   }
   // Routes one back press. Returns true if consumed (re-arm), false to
   // leave the trap unarmed so the next press exits the app.
@@ -9458,11 +9614,16 @@
           kind: doubleTime > 0 ? 'gold' : c.kind,
           life: 45, maxLife: 45,
         });
-        // Particle burst — scales with tier (bronze < silver < gold)
-        const burstColor = c.kind === 'gold'   ? '#ffd86b'
+        // Particle burst — scales with tier (bronze < silver < gold < platinum)
+        // v0.45.0 — platinum had no arm here, so the rarest coin fell through
+        // to the bronze burst and the weakest haptic; only its chime was
+        // special-cased. Its colour matches the coin's blue-white face.
+        const burstColor = c.kind === 'platinum' ? '#eaf4ff'
+                        : c.kind === 'gold'   ? '#ffd86b'
                         : c.kind === 'silver' ? '#d4dbe2'
                         : '#d8a664';
-        const burstCount = c.kind === 'gold'   ? 18
+        const burstCount = c.kind === 'platinum' ? 24
+                        : c.kind === 'gold'   ? 18
                         : c.kind === 'silver' ? 14
                         : 10;
         addParticles(c.x, c.y, {
@@ -9470,7 +9631,8 @@
           color: burstColor, speed: 2.5, life: 28, size: 2,
         });
         if (navigator.vibrate) {
-          const ms = c.kind === 'gold' ? 18 : c.kind === 'silver' ? 12 : 8;
+          const ms = c.kind === 'platinum' ? 26
+                   : c.kind === 'gold' ? 18 : c.kind === 'silver' ? 12 : 8;
           navigator.vibrate(ms);
         }
         if (c.kind === 'platinum') Audio.play.coinPlatinum(); // v0.31.0
@@ -9563,7 +9725,12 @@
           && !attemptPhoenixSave(true)) gameOver();
       // Land rather than sink — kill downward velocity so the rocket sits on
       // the floor instead of grinding into it.
-      if (tutorialActive && rocket.vy > 0) rocket.vy = 0;
+      // v0.45.0 — the Phoenix floor grace needs the same landing. Without it
+      // vy kept accumulating to the 11px/frame terminal velocity while the
+      // rocket sat on the floor, and thrust had to cancel all of that before
+      // it could lift off: measured, the 900ms window was worth ~550ms, and a
+      // press at 600ms+ never got off the floor at all.
+      if ((tutorialActive || phoenixFloorGraceMs > 0) && rocket.vy > 0) rocket.vy = 0;
     }
 
     // === Powerup pickups ===

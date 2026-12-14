@@ -1,7 +1,7 @@
 # Rocket Rush
 
 Flappy-style web game: dodge asteroid pairs, collect coins, grab powerups.
-Mobile-first, PWA-enabled. Currently at v0.44.0.
+Mobile-first, PWA-enabled. Currently at v0.45.0.
 Shipping on Google Play as a TWA (`com.astralgamer.rocketrush`) — in closed testing.
 
 Architecture note (v0.24.0): no longer purely single-file — the global
@@ -65,7 +65,7 @@ Inside `index.html`:
 | `rocketRushStars` | Integer Stars (note: NOT `rocketRushBankedStars` — this table said so until v0.35.0 and it was wrong) |
 | `rocketRushLifetimeCoins` | Monotonic total |
 | `rocketRushDifficulty` | Selected tier id |
-| `rocketRushAudioSettings` | Music/SFX flags |
+| `rocketRushAudio` | Music/SFX flags (this table said `rocketRushAudioSettings` until v0.45.0 — wrong) |
 | `rocketRushAccessibility` | Reduce Motion flag |
 | `rocketRushShopMaxedSeen` | One-shot celebration flag |
 | `rocketRushUpgradeAffordableSeen` | Per-upgrade NEW! badge state |
@@ -79,7 +79,7 @@ Inside `index.html`:
 | `rocketRushCoinDoubler` | v0.38.0 — `{runs, day, grants}` for the dormant rewarded-ad coin doubler |
 | `rocketRushSkillTreeGrandfathered` | v0.39.0 — lines exempt from tree edges (written only once the tree is live) |
 
-## Recent history (v0.18.0 → v0.44.0)
+## Recent history (v0.18.0 → v0.45.0)
 
 1. **v0.18.0**: Rebuilt "Deflection Field" (repulsion) into "Guidance System" (gap centering).
 2. **v0.19.0**: Added velocity damping to fix oscillation.
@@ -793,6 +793,54 @@ Inside `index.html`:
       which is the one step a desktop engine can't show.
     - Companion doc: `play-store-production-application.md` — draft answers
       for the third application, plus the pre-apply checklist.
+34. **v0.45.0**: **Bug batch from the full-codebase review** (10 reviewers,
+    every finding then adversarially re-checked; no high-severity bugs).
+    - **Safe-area layout**: the inset padding sat on `html, body` together,
+      so with border-box it was subtracted twice, and `#wrap` was sized from
+      `100vw/100vh`, which ignores padding. On a phone with insets the game
+      box overflowed the bottom of the screen. Padding is now on `body`
+      only and `#wrap` is `min(100%, 480px) x min(100%, 800px)`.
+    - **Phoenix floor grace actually lasts 900ms.** vy kept building to
+      terminal (11) while the rocket rested on the floor, and thrust had to
+      cancel all of it first — measured, the window was worth ~550ms and a
+      press at 600ms+ never lifted off. The floor block now zeroes downward
+      vy during the grace window, as it already did for the tutorial.
+    - **Countdowns pause on background.** Auto-pause only fired from PLAY,
+      so hiding the app mid 3-2-1 let the (throttled, not stopped) timer
+      chain reach GO behind the launcher. Launch countdown → back to READY;
+      resume countdown → back to the pause screen.
+    - **The overlay lock no longer re-enables buttons disabled on purpose.**
+      `setButtonsEnabled(true)` set `disabled = false` on every button,
+      undoing the capped ad button and shop MAXED/LOCKED/can't-afford
+      states. Hiding now marks only buttons it disabled itself
+      (`data-ovl-lock`) and showing releases only those. A button's own
+      logic must use `setButtonDisabled()` — **rule for new code**: never
+      write `.disabled = false` directly on an overlay button. Companion:
+      `hideOverlay` clears an earlier pending `gone` timer.
+    - **Space/ArrowUp can't restart from DEAD before the results screen is
+      up** (500ms input lock vs 700ms screen delay).
+    - **Every return to the menu refreshes the wallet** (`goToMenu`), so the
+      tutorial's 500-coin reward shows immediately.
+    - Small ones: platinum pickups get their own burst/haptic (fell through
+      to bronze); Esc ignores key-repeat (holding it paused then resumed);
+      the "press back again to exit" window now closes with its hint (it
+      stayed open indefinitely); integer save keys load through
+      `loadSaveInt()` (NaN was sticky, and a NaN ✦ wallet passed every
+      `stars < cost` check); leaderboard requests time out after 8s,
+      rejected submissions say "Score not accepted" instead of "submitted"
+      (and no longer `markSubmitted`), and generation tokens stop a slow
+      response overwriting a newer tier list or a newer run's result line.
+    - **Still open from the review** (all low): three hide/show audio races
+      in `wake()`/`suspendAll()` (one is a non-gesture `resume()` on return
+      before the first tap — possibly part of the two-tap issue), menu
+      starfield double-speed scroll, Hyperfocus bar not resetting between
+      activations, tutorial intro card lost if paused within 260ms of GO,
+      post-game-over toasts firing over the next run, dormant coin-doubler
+      edge cases, two-tab save clobbering, leaderboard Blobs eventual
+      consistency (`consistency: 'strong'`), playtest writing the
+      grandfather snapshot, keyboard/TalkBack activation (pointerdown-only),
+      `loop()` not surviving an exception, 120Hz double particle emission,
+      network-first service worker for navigations.
 
 Guidance tuning knobs in one block, all single-line edits:
 
