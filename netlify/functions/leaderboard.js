@@ -6,7 +6,11 @@
 //        -> { tier, rank, entries }   (rank is 1-based, or null if it missed
 //                                       the board)
 //
-// Storage: Netlify Blobs, one JSON array per tier, kept sorted by score desc
+// v0.47.0 — both accept an optional board ("casual" | "competitive"; ?board=
+// on GET, "board" in the POST body). Absent means competitive, which is what
+// every client before v0.47.0 sends.
+//
+// Storage: Netlify Blobs, one JSON array per tier and board, kept sorted by score desc
 // (tie-break asteroids desc) and truncated to TOP_N. Everything lives in the
 // existing Netlify project — no external DB.
 //
@@ -19,6 +23,16 @@ import { getStore } from '@netlify/blobs';
 
 const TIERS = ['beginner', 'intermediate', 'expert', 'master'];
 const TOP_N = 100;
+
+// v0.47.0 — the casual board holds runs that were continued with an ad, kept
+// apart so the competitive board stays ad-free. Competitive keeps its original
+// bare-tier keys ("expert"), so no existing entry moves. Returns null for an
+// unknown board: guessing would risk filing a casual run as competitive.
+function boardKey(board, tier) {
+  if (board == null || board === 'competitive') return tier;
+  if (board === 'casual') return `casual-${tier}`;
+  return null;
+}
 
 // Soft plausibility bounds. Generous on purpose: with maxed multipliers
 // (2x powerup x Shock x Stellar Surplus = up to 27x) a legit run scores a lot
@@ -126,11 +140,14 @@ export default async (req) => {
   const store = getStore({ name: 'leaderboard', consistency: 'strong' });
 
   if (req.method === 'GET') {
-    const tier = new URL(req.url).searchParams.get('tier');
+    const params = new URL(req.url).searchParams;
+    const tier = params.get('tier');
     if (!TIERS.includes(tier)) {
       return Response.json({ error: 'bad tier' }, { status: 400 });
     }
-    const entries = (await store.get(tier, { type: 'json' })) || [];
+    const key = boardKey(params.get('board'), tier);
+    if (key === null) return Response.json({ error: 'bad board' }, { status: 400 });
+    const entries = (await store.get(key, { type: 'json' })) || [];
     return Response.json({ tier, entries });
   }
 
@@ -145,6 +162,8 @@ export default async (req) => {
     if (!TIERS.includes(tier)) {
       return Response.json({ error: 'bad tier' }, { status: 400 });
     }
+    const key = boardKey(body.board, tier); // v0.47.0
+    if (key === null) return Response.json({ error: 'bad board' }, { status: 400 });
     // v0.24.0 — names are validated, not sanitized: a bad name (charset,
     // length, or profanity) rejects the whole submission with a distinct
     // error so the client can prompt for a different name.
@@ -160,12 +179,12 @@ export default async (req) => {
 
     // Read-modify-write. Low-traffic hobby board, so a rare lost update under
     // concurrent writes is acceptable; harden with etag compare-and-set later.
-    const entries = (await store.get(tier, { type: 'json' })) || [];
+    const entries = (await store.get(key, { type: 'json' })) || [];
     const entry = { name, score, asteroids, ts: Date.now() };
     entries.push(entry);
     entries.sort((a, b) => b.score - a.score || b.asteroids - a.asteroids);
     const trimmed = entries.slice(0, TOP_N);
-    await store.setJSON(tier, trimmed);
+    await store.setJSON(key, trimmed);
 
     // The same object reference survives the sort/slice, so indexOf locates
     // it; -1 means it was trimmed off the end (didn't make the Top N).

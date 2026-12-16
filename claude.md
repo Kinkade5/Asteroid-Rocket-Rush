@@ -1,7 +1,7 @@
 # Rocket Rush
 
 Flappy-style web game: dodge asteroid pairs, collect coins, grab powerups.
-Mobile-first, PWA-enabled. Currently at v0.46.0.
+Mobile-first, PWA-enabled. Currently at v0.47.0.
 Shipping on Google Play as a TWA (`com.astralgamer.rocketrush`) — in closed testing.
 
 Architecture note (v0.24.0): no longer purely single-file — the global
@@ -18,7 +18,7 @@ Live: https://asteroidrocketrush.netlify.app
 
 Single-file game. No build step, no framework.
 
-- **`index.html`** — HTML + `<style>` + `<script>` all inline. ~10,030 lines. The entire game.
+- **`index.html`** — HTML + `<style>` + `<script>` all inline. ~11,000 lines. The entire game.
 - **`sw.js`** — Service worker. `CACHE_NAME` must bump on every release.
 - **`manifest.json`** — PWA manifest. Rarely changes.
 
@@ -78,8 +78,10 @@ Inside `index.html`:
 | `rocketRushTutorialRewarded` | v0.36.0 — one-shot flag; tutorial completion bonus pays once ever |
 | `rocketRushCoinDoubler` | v0.38.0 — `{runs, day, grants}` for the dormant rewarded-ad coin doubler |
 | `rocketRushSkillTreeGrandfatheredLive` | v0.46.0 — lines exempt from tree edges; written only when `SKILL_TREE_ENABLED` is true (renamed from `rocketRushSkillTreeGrandfathered`, which playtest loads used to write and is now deleted on sight) |
+| `rocketRushDisplay` | v0.47.0 — `{fillScreen}`; absent until the player touches the switch (default follows orientation) |
+| `rocketRushCasualRecords` | v0.47.0 — `{score, asteroids, submitted}` per tier, for runs continued with an ad |
 
-## Recent history (v0.18.0 → v0.46.0)
+## Recent history (v0.18.0 → v0.47.0)
 
 1. **v0.18.0**: Rebuilt "Deflection Field" (repulsion) into "Guidance System" (gap centering).
 2. **v0.19.0**: Added velocity damping to fix oscillation.
@@ -924,6 +926,48 @@ Inside `index.html`:
       an on-device check of what the notification shade fires), a mid-run
       checkpoint for when Android kills a paused TWA, and leaderboard rate
       limiting (the design doc keeps anti-cheat intentionally light).
+36. **v0.47.0**: **Pause button, fill screen, ad-continue + casual board.**
+    - **On-screen pause button** (top-right). Visible whenever pressing it
+      does something: live play, the launch 3-2-1 (→ READY), and the 3-2-1
+      after RESUME (→ pause screen). Visibility is derived from state each
+      frame (`syncPauseButton()`), and `pauseNow()` is shared with the
+      backgrounding handler. Powerup badges moved down to y 58.
+    - **FILL SCREEN** (Settings). `#wrap` was capped at 480×800, leaving
+      bars on big phones (reported on an S24 Ultra). Default ON in portrait,
+      OFF in landscape, until the player chooses. **Only the box grows — the
+      field is still 360×600 units**, so difficulty and leaderboard scores
+      stay comparable across phones. Never stretch the field to fill.
+    - **The ground** (`drawGround()`): the strip below `BASE_H` is now a
+      solid scrolling surface whose lit edge is the kill line. Previously
+      blank, so players died to an invisible floor. The score sits in it
+      when it fits (`--hud-bottom`, set by `resize()`).
+    - `#wrap` width is also capped at 60vh: on short desktop windows the
+      floor used to be below the visible area.
+    - **Watch an ad to continue** — dormant behind `AD_REWARDS_AVAILABLE`
+      (`?playtest=1` shows it with the simulated ad). New
+      `STATE.CONTINUE` sits between the crash and the settlement; nothing
+      is banked until the player answers. Once per run, not under 5 pairs,
+      not in the tutorial, not on END RUN. `continuedFrom` holds the
+      totals at the crash and marks the run casual. Settlement in
+      `gameOver()`: the TOTAL feeds the casual board, casual bests and
+      wallet; only the pre-ad part (`earned`) feeds competitive bests, the
+      Master unlock, ✦ milestones and `lifetimeCoins`. Nothing from a
+      continued run reaches the competitive board; the offer warns when that
+      costs the player a new competitive score.
+    - **Casual leaderboard**: `board=casual` on the function, stored under
+      `casual-<tier>`. Competitive keys and requests are unchanged. The
+      COMPETITIVE / CASUAL switch shows only where ad-continue is available.
+    - **Before `AD_REWARDS_ENABLED` can flip**: a real ad provider in place
+      of `playSimulatedAd()`, the store description's "No ads" and the
+      Play "Contains ads" declaration, Data Safety, and `privacy.html`.
+    - Bug caught in testing: the tap that opens the simulated ad also clicked
+      its CANCEL button (same spot), closing it instantly. CANCEL now ignores
+      its first 400ms.
+    - Verified in headless Chrome with real touch events and the real
+      leaderboard function over an in-memory store: 136 layout/pause checks
+      (9 viewports × 3 fill settings), 53 continue/casual checks, plus a
+      v0.46.0-vs-v0.47.0 behaviour comparison with no differences beyond
+      random sampling. **Not confirmed on a phone.**
 
 Guidance tuning knobs in one block, all single-line edits:
 
