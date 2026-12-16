@@ -47,18 +47,45 @@
     justify-content: center;
     touch-action: manipulation;
     overscroll-behavior: none;
+    /* v0.47.0 — lets #wrap size its width from this padded box (cqh). */
+    container-type: size;
   }
   #wrap {
     position: relative;
     /* v0.45.0 — % of body's content box (viewport minus safe-area insets),
        was 100vw/100vh which overflowed whenever insets were non-zero. */
-    width: min(100%, 480px);
+    /* v0.47.0 — width also capped at 60% of the height (the 3:5 play field).
+       On a window shorter than 3:5 — a 720p laptop — the box used to be too
+       wide for its height, which pushed the lethal floor (and the bottom
+       ~60 units of the field) below the visible area. The 320px minimum
+       keeps menus usable in a phone held sideways.
+       cqh, not vh: the height below is a % of body's PADDED box, and vh
+       ignores the padding. On tablets and unfolded foldables with safe-area
+       insets that mismatch put the floor 20-40 units off screen. The vh
+       line is only the fallback for browsers without container units. */
+    width: min(100%, 480px, max(320px, 60vh));
+    width: min(100%, 480px, max(320px, 60cqh));
     height: min(100%, 800px);
     aspect-ratio: 3/5;
     box-shadow: 0 0 80px rgba(100,150,255,0.15);
     border-radius: 12px;
     overflow: hidden;
     background: radial-gradient(ellipse at 50% 30%, #1a1140 0%, #05060f 70%);
+  }
+  /* v0.47.0 — FILL SCREEN (Settings). Drops the 480x800 cap so the game box
+     takes the whole display; big phones (reported on an S24 Ultra) had bars
+     above and below it. Only the BOX grows: the play field is still 360x600
+     units, so gaps, speeds and scores mean the same on every screen. The
+     extra height goes to the ground — see drawGround(). Body's own colour
+     is split so any safe-area strip blends with the sky above / ground
+     below instead of reading as a border. */
+  body.fill-screen { background: linear-gradient(#05060f 50%, #0c0914 50%); }
+  body.fill-screen #wrap {
+    width: min(100%, max(320px, 60vh));
+    width: min(100%, max(320px, 60cqh));
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
   }
   canvas {
     display: block;
@@ -88,6 +115,14 @@
      an invisible overlay. */
   .overlay.hidden { opacity: 0; pointer-events: none; }
   .overlay.gone { display: none !important; }
+  /* v0.47.0 — the two tallest overlays scroll when the screen is too short
+     for them (a phone held sideways in a browser), instead of pushing CLOSE
+     off the bottom with no way to reach it. 'safe' keeps the top reachable. */
+  #startScreen, #settingsScreen {
+    overflow-x: hidden;
+    overflow-y: auto;
+    justify-content: safe center;
+  }
   /* Disabled buttons truly can't be activated — stronger than pointer-events:none */
   .btn:disabled, .btn[aria-disabled="true"] {
     pointer-events: none !important;
@@ -441,6 +476,21 @@
     text-shadow: 0 0 30px rgba(106, 240, 255, 0.35);
     margin-bottom: 24px;
   }
+  /* === v0.47.0 — Continue offer + casual board === */
+  .continue-note {
+    max-width: 270px;
+    margin: -10px auto 22px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #c9d0f2;
+    text-align: center;
+  }
+  .continue-note b { color: #ffb84d; }
+  .continue-note.warn { margin-top: -8px; color: #ffb84d; }
+  .continue-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  /* Reuses the tier chips' look; two halves instead of four. */
+  .lb-tiers.lb-boards { grid-template-columns: repeat(2, 1fr); margin-bottom: 8px; }
+  .lb-board-note { font-size: 11px; color: #8a93c0; margin: -4px 0 10px; text-align: center; }
   /* === "Press back again to exit" hint (v0.26.0) === */
   /* Android convention: first back-press at the menu root shows this and
      disarms the trap; a second press actually leaves the app. */
@@ -517,7 +567,9 @@
     100% { opacity: 0; transform: scale(1.04); }
   }
   .title {
-    font-size: clamp(32px, 8vw, 52px);
+    /* v0.47.0 — 6.5vh: the game box's width follows the window's height on
+       short windows, so the title must too or it wraps onto two lines. */
+    font-size: min(clamp(32px, 8vw, 52px), 6.5vh);
     font-weight: 800;
     letter-spacing: 2px;
     background: linear-gradient(180deg, #ffd86b 0%, #ff5a9e 100%);
@@ -669,7 +721,9 @@
     position: absolute;
     /* Anchor to the safe-bottom of the play area. 4vh up from the bottom
        keeps it above iOS home-indicator gestures on phones. */
-    bottom: 4vh;
+    /* v0.47.0 — --hud-bottom is set by resize(): when there is enough ground
+       below the field, the score sits centred in it, clear of the action. */
+    bottom: var(--hud-bottom, 4vh);
     left: 0;
     right: 0;
     display: flex;
@@ -697,7 +751,8 @@
   #hud.hud-hidden, #roundHud.hud-hidden { opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
   #powerups {
     position: absolute;
-    top: 16px;
+    /* v0.47.0 — was 16px; the pause button now has the top-right corner. */
+    top: 58px;
     right: 16px;
     display: flex;
     flex-direction: column;
@@ -859,6 +914,36 @@
   #muteToggle:hover { opacity: 1; }
   #muteToggle.hidden { opacity: 0; pointer-events: none; }
 
+  /* v0.47.0 — in-game pause button, top-right. Until now the only ways to
+     pause were the Android back gesture, Esc, or leaving the app — none of
+     them visible. Mirrors the mute button; a touch larger and brighter,
+     because this one is needed in a hurry. The ::after widens the tap area
+     to ~52px without drawing a bigger box. */
+  #pauseBtn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+    background: rgba(10, 15, 40, 0.6);
+    border: 1.2px solid rgba(255,255,255,0.2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    z-index: 6;
+    transition: transform 0.1s, opacity 0.2s;
+    opacity: 0.85;
+    touch-action: none;
+  }
+  #pauseBtn::after { content: ''; position: absolute; inset: -6px; }
+  #pauseBtn .bar { width: 4px; height: 15px; border-radius: 1.5px; background: #dfe5ff; }
+  #pauseBtn:active { transform: scale(0.9); }
+  #pauseBtn.hidden { opacity: 0; pointer-events: none; }
+
   /* Settings panel: toggle rows */
   .settings-panel {
     background: rgba(15, 20, 45, 0.85);
@@ -889,6 +974,15 @@
     color: #c9d0f2;
     font-size: 14px;
     letter-spacing: 1px;
+  }
+  /* v0.47.0 — one-line explanation under a settings row. */
+  .settings-row-note {
+    margin: -4px 0 8px;
+    max-width: 250px;
+    text-align: left;
+    font-size: 11px;
+    line-height: 1.4;
+    color: #6b75a8;
   }
   /* v0.27.0 — Play Store Phase B: privacy policy link at the bottom of the
      settings panel. Quiet on purpose — informational, not a call to action. */
@@ -2132,7 +2226,7 @@
       <div class="scoreboard-tease">🔒 Something awaits...</div>
     </div>
     <div class="hint" id="startHint">Hold to thrust • Tap to boost</div>
-    <div class="version-badge" id="versionBadge">v0.46.0</div>
+    <div class="version-badge" id="versionBadge">v0.47.0</div>
   </div>
   <div id="gameOverScreen" class="overlay hidden gone">
     <div class="gameover-tier" id="gameoverTier"></div>
@@ -2270,6 +2364,10 @@
     <div class="shop-header">
       <div class="shop-title">LEADERBOARD 🏆</div>
     </div>
+    <!-- v0.47.0 — COMPETITIVE / CASUAL. Empty (and invisible) unless the
+         ad-continue feature that feeds the casual board is available. -->
+    <div class="lb-tiers lb-boards" id="lbBoards" style="display:none"></div>
+    <div class="lb-board-note" id="lbBoardNote" style="display:none">Runs that were continued with an ad</div>
     <!-- Per-tier selector — same 4 tiers as difficulty, always all shown. -->
     <div class="lb-tiers" id="lbTiers"></div>
     <!-- Column headers -->
@@ -2300,6 +2398,17 @@
       <button class="btn" id="pauseResumeBtn">RESUME ▶</button>
     </div>
   </div>
+  <!-- v0.47.0 — offered once per run after a crash, before the run settles.
+       See offerContinue() in JS. Hidden unless rewarded ads are available. -->
+  <div id="continueScreen" class="overlay pause-screen hidden gone">
+    <div class="pause-title">KEEP FLYING?</div>
+    <div class="continue-note">Watch an ad to carry on from here. The run then counts on the <b>CASUAL</b> leaderboard only.</div>
+    <div class="continue-note warn" id="continueWarn" style="display:none"></div>
+    <div class="continue-actions">
+      <button class="btn" id="continueAdBtn">▶ WATCH AD</button>
+      <button class="btn btn-secondary" id="continueNoBtn">NO THANKS</button>
+    </div>
+  </div>
   <!-- Android double-back-to-exit hint (v0.26.0) -->
   <div class="back-exit-hint" id="backExitHint">Press back again to exit</div>
 
@@ -2324,6 +2433,12 @@
         <span id="motionToggleLabel">REDUCE MOTION</span>
         <div class="toggle" id="motionToggle" role="switch" aria-checked="false" tabindex="0" aria-labelledby="motionToggleLabel"></div>
       </div>
+      <!-- v0.47.0 — fill the whole display instead of a capped 480x800 box. -->
+      <div class="settings-row">
+        <span id="fillToggleLabel">FILL SCREEN</span>
+        <div class="toggle" id="fillToggle" role="switch" aria-checked="false" tabindex="0" aria-labelledby="fillToggleLabel"></div>
+      </div>
+      <div class="settings-row-note">Uses your whole display. Gameplay stays the same.</div>
       <!-- v0.44.0 — SEND FEEDBACK. A plain mailto: link, deliberately: it
            opens the player's own mail app with a pre-filled draft they can
            read and edit before sending, so the game itself still collects
@@ -2343,6 +2458,8 @@
 
   <!-- In-game mute toggle (always on top during play) -->
   <button id="muteToggle" class="hidden" aria-label="Toggle sound">🔊</button>
+  <!-- v0.47.0 — in-game pause button. Visibility is driven by syncPauseButton(). -->
+  <button id="pauseBtn" type="button" class="hidden" aria-label="Pause"><span class="bar"></span><span class="bar"></span></button>
 </div>
 
 <script>
@@ -2425,7 +2542,7 @@
   // ======================================================================
   // VERSION — bump this when you ship a change. Shown on the main menu.
   // ======================================================================
-  const GAME_VERSION = 'v0.46.0';
+  const GAME_VERSION = 'v0.47.0';
 
   // ======================================================================
   // PHASE 2 — MASTER SHOP & NG+ SCAFFOLDING (feature-flagged, hidden)
@@ -3292,6 +3409,32 @@
     };
   })();
 
+  // ======================================================================
+  // v0.47.0 — DISPLAY SETTINGS
+  // ======================================================================
+  // FILL SCREEN. Until the player touches the switch there is no stored
+  // value and the default follows the device: ON for a portrait viewport
+  // (phones, the installed app), OFF for a landscape one (desktop windows),
+  // where a full-height game would just be a bigger box.
+  const Display = (() => {
+    const KEY = 'rocketRushDisplay';
+    let fill = null; // null = never chosen
+    try {
+      const parsed = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (parsed && typeof parsed.fillScreen === 'boolean') fill = parsed.fillScreen;
+    } catch (_) {}
+    function isFill() {
+      return fill === null ? window.innerHeight > window.innerWidth : fill;
+    }
+    function apply() { document.body.classList.toggle('fill-screen', isFill()); }
+    function setFill(on) {
+      fill = !!on;
+      try { localStorage.setItem(KEY, JSON.stringify({ fillScreen: fill })); } catch (_) {}
+      apply();
+    }
+    return { isFill, setFill, apply };
+  })();
+
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const hud = document.getElementById('hud');
@@ -3349,6 +3492,8 @@
   const musicToggle = document.getElementById('musicToggle');
   const sfxToggle = document.getElementById('sfxToggle');
   const motionToggle = document.getElementById('motionToggle');
+  const fillToggle = document.getElementById('fillToggle'); // v0.47.0
+  const pauseBtn = document.getElementById('pauseBtn');     // v0.47.0
   const muteToggle = document.getElementById('muteToggle');
   // Shop & wallet refs
   const walletBadge = document.getElementById('walletBadge');
@@ -3395,6 +3540,13 @@
   const lbNameMsg = document.getElementById('lbNameMsg'); // v0.24.0 — name-rule feedback
   // v0.26.0 — pause screen + Android back-button exit hint
   const pauseScreen = document.getElementById('pauseScreen');
+  // v0.47.0 — continue offer + casual board
+  const continueScreen = document.getElementById('continueScreen');
+  const continueWarn   = document.getElementById('continueWarn');
+  const continueAdBtn  = document.getElementById('continueAdBtn');
+  const continueNoBtn  = document.getElementById('continueNoBtn');
+  const lbBoardsEl     = document.getElementById('lbBoards');
+  const lbBoardNoteEl  = document.getElementById('lbBoardNote');
   const pauseResumeBtn = document.getElementById('pauseResumeBtn');
   const pauseQuitBtn = document.getElementById('pauseQuitBtn');
   const backExitHint = document.getElementById('backExitHint');
@@ -3448,6 +3600,7 @@
   const BASE_W = 360, BASE_H = 600;
 
   function resize() {
+    Display.apply(); // v0.47.0 — before measuring: it decides the box size
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = rect.width * dpr;
@@ -3456,8 +3609,27 @@
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
     W = BASE_W;
     H = rect.height / scale;
+    // v0.47.0 — everything below BASE_H is ground. Centre the score in it
+    // when there's room; otherwise keep the old 4vh position over the field.
+    const groundPx = (H - BASE_H) * scale;
+    const hudPx = hud.offsetHeight || 64;
+    if (groundPx >= hudPx + 8) {
+      hud.style.setProperty('--hud-bottom', `${Math.round((groundPx - hudPx) / 2)}px`);
+    } else {
+      hud.style.removeProperty('--hud-bottom');
+    }
   }
   window.addEventListener('resize', resize);
+  // v0.47.0 — with FILL SCREEN the box follows the safe-area insets, which can
+  // change without a window resize event, leaving the picture squashed.
+  // Skipped when the size is unchanged: assigning canvas.width clears it.
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      const r = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (Math.floor(r.width * dpr) !== canvas.width || Math.floor(r.height * dpr) !== canvas.height) resize();
+    }).observe(canvas);
+  }
 
   // --- Game state ---
   // v0.21.1 — COUNTDOWN added: a distinct pre-PLAY state that startGame()
@@ -3478,7 +3650,11 @@
   // Structurally a sibling of PAUSED (loop() skips update() for both, so the
   // world holds exactly where it stopped), but its own state so pause,
   // back-press and resume logic can't confuse a lesson card with a pause.
-  const STATE = { MENU: 0, PLAY: 1, DEAD: 2, COUNTDOWN: 3, PAUSED: 4, READY: 5, TUTORIAL_INFO: 6 };
+  // v0.47.0 — CONTINUE added: crashed, but not settled yet. Sits between PLAY
+  // and DEAD while "watch an ad to keep flying?" is on screen (offerContinue).
+  // Nothing has been banked or submitted in this state; declining runs the
+  // ordinary gameOver() settlement.
+  const STATE = { MENU: 0, PLAY: 1, DEAD: 2, COUNTDOWN: 3, PAUSED: 4, READY: 5, TUTORIAL_INFO: 6, CONTINUE: 7 };
   let state = STATE.MENU;
 
   // Best scores are now tracked per-tier (see bestScoreByTier /
@@ -3811,8 +3987,33 @@
   function saveBestSubmittedByTier() {
     try { localStorage.setItem('rocketRushBestSubmittedByTier', JSON.stringify(bestSubmittedByTier)); } catch (_) {}
   }
+  // === v0.47.0 — casual records ===
+  // A run continued with an ad is a CASUAL run: own leaderboard, own local
+  // bests, own best-submitted gate. All three live under one new key so the
+  // competitive keys above are never written by a continued run's total.
+  const casual = loadCasualRecords();
+  function loadCasualRecords() {
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem('rocketRushCasualRecords') || 'null'); } catch (_) {}
+    const part = (k) => ({ ...defaultTierRecord(), ...((raw && raw[k]) || {}) });
+    return { score: part('score'), asteroids: part('asteroids'), submitted: part('submitted') };
+  }
+  function saveCasualRecords() {
+    try { localStorage.setItem('rocketRushCasualRecords', JSON.stringify(casual)); } catch (_) {}
+  }
+  // Best score already on a given board ('competitive' | 'casual').
+  function bestSubmitted(tier, board) {
+    return (board === 'casual' ? casual.submitted : bestSubmittedByTier)[tier] || 0;
+  }
   // Record a score the server accepted, so we only re-submit on improvement.
-  function markSubmitted(tier, score) {
+  function markSubmitted(tier, score, board) {
+    if (board === 'casual') { // v0.47.0
+      if (score > (casual.submitted[tier] || 0)) {
+        casual.submitted[tier] = score;
+        saveCasualRecords();
+      }
+      return;
+    }
     if (score > (bestSubmittedByTier[tier] || 0)) {
       bestSubmittedByTier[tier] = score;
       saveBestSubmittedByTier();
@@ -5514,6 +5715,11 @@
   // rather than a crash. Only render() reads it: nothing exploded, so the
   // rocket stays drawn behind the results screen. See gameOver().
   let endedByQuit = false;
+  // v0.47.0 — null until this run is continued with an ad, then the totals it
+  // had at that moment: { score, pairsPassed, runCoins }. Doubles as the
+  // once-per-run latch and as the "this is a casual run" marker. See
+  // offerContinue() and the settlement in gameOver().
+  let continuedFrom = null;
 
   function initStars() {
     stars = [];
@@ -5612,6 +5818,7 @@
     shake = 0;
     clearThrustHolds();  // v0.43.0 — was `thrusting = false`; a run starts with nothing held
     endedByQuit = false; // v0.43.0
+    continuedFrom = null; // v0.47.0
     initStars();
     initPlanets();
   }
@@ -6436,6 +6643,10 @@
     const reduced = Accessibility.isReducedMotion();
     motionToggle.classList.toggle('on', reduced);
     motionToggle.setAttribute('aria-checked', String(reduced));
+    // v0.47.0
+    const fill = Display.isFill();
+    fillToggle.classList.toggle('on', fill);
+    fillToggle.setAttribute('aria-checked', String(fill));
     refreshMuteIcon();
   }
 
@@ -6493,6 +6704,17 @@
     ensureAudio();
     const newVal = !Accessibility.isReducedMotion();
     Accessibility.setReducedMotion(newVal);
+    Audio.play.uiClick();
+    refreshSettingsUI();
+  });
+
+  // v0.47.0 — Fill Screen. resize() re-applies the body class and re-measures.
+  fillToggle.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    ensureAudio();
+    Display.setFill(!Display.isFill());
+    resize();
     Audio.play.uiClick();
     refreshSettingsUI();
   });
@@ -6617,7 +6839,8 @@
   // overlay separately).
   function refreshTierBadge() {
     const d = getDifficulty();
-    tierBadge.textContent = d.name.toUpperCase();
+    // v0.47.0 — a continued run says so while it's being flown.
+    tierBadge.textContent = d.name.toUpperCase() + (continuedFrom ? ' · CASUAL' : '');
     tierBadge.style.color = d.color;
   }
 
@@ -6625,7 +6848,7 @@
   // during play, reinforces which difficulty the stats below belong to.
   function refreshGameoverTier() {
     const d = getDifficulty();
-    gameoverTier.textContent = d.name.toUpperCase() + ' TIER';
+    gameoverTier.textContent = d.name.toUpperCase() + ' TIER' + (continuedFrom ? ' · CASUAL RUN' : ''); // v0.47.0
     gameoverTier.style.color = d.color;
   }
 
@@ -7469,6 +7692,10 @@
   // Which tier the leaderboard overlay is currently showing. Defaults to the
   // tier the player last selected on the menu so it feels continuous.
   let lbCurrentTier = currentDifficultyId;
+  // v0.47.0 — which board it is showing: 'competitive' | 'casual'. The casual
+  // board holds runs continued with an ad, so it is offered only where that
+  // feature is (AD_REWARDS_AVAILABLE) — otherwise it could never fill up.
+  let lbCurrentBoard = 'competitive';
 
   // v0.45.0 — every leaderboard request gives up after 8s. With no timeout a
   // stalled connection (one bar of signal, a captive portal) left
@@ -7484,8 +7711,11 @@
   }
 
   // GET the board for a tier. Returns entries array, or throws on failure.
-  async function fetchLeaderboard(tier) {
-    const res = await fetch(`${LEADERBOARD_API}?tier=${encodeURIComponent(tier)}`, {
+  // v0.47.0 — `board` picks the casual board. The competitive request is left
+  // exactly as it was (no parameter), so it needs nothing new from the server.
+  async function fetchLeaderboard(tier, board) {
+    const boardQs = board === 'casual' ? '&board=casual' : '';
+    const res = await fetch(`${LEADERBOARD_API}?tier=${encodeURIComponent(tier)}${boardQs}`, {
       method: 'GET', headers: { 'accept': 'application/json' },
       signal: lbSignal(), // v0.45.0
     });
@@ -7498,12 +7728,13 @@
   // server rejected the submission (v0.24.0: e.g. 'bad name' from the
   // profanity/charset filter — the client reacts to that one specifically),
   // or null on network failure. Callers never block the game on any of it.
-  async function submitScore(tier, name, score, asteroids) {
+  async function submitScore(tier, name, score, asteroids, board) {
     try {
       const res = await fetch(LEADERBOARD_API, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ tier, name, score, asteroids }),
+        // v0.47.0 — board is undefined (so omitted) for competitive runs
+        body: JSON.stringify({ tier, name, score, asteroids, board: board === 'casual' ? 'casual' : undefined }),
         signal: lbSignal(), // v0.45.0
       });
       const data = await res.json().catch(() => null);
@@ -7525,6 +7756,32 @@
     if (cleaned.length < 3 || cleaned.length > 12) return null;
     if (!LB_NAME_CHARS.test(cleaned)) return null;
     return cleaned;
+  }
+
+  // v0.47.0 — COMPETITIVE / CASUAL switch above the tier chips.
+  const LB_BOARDS = [
+    { id: 'competitive', name: 'COMPETITIVE', color: '#ffd86b' },
+    { id: 'casual',      name: 'CASUAL',      color: '#6af0ff' },
+  ];
+  function renderLbBoards() {
+    lbBoardsEl.style.display = AD_REWARDS_AVAILABLE ? '' : 'none';
+    lbBoardNoteEl.style.display = lbCurrentBoard === 'casual' ? '' : 'none';
+    if (!AD_REWARDS_AVAILABLE) return;
+    lbBoardsEl.innerHTML = LB_BOARDS.map(b =>
+      `<button class="lb-tier${b.id === lbCurrentBoard ? ' active' : ''}" data-lbboard="${b.id}" style="--tier-color:${b.color}">${b.name}</button>`
+    ).join('');
+    lbBoardsEl.querySelectorAll('.lb-tier').forEach(btn => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const id = btn.getAttribute('data-lbboard');
+        if (id === lbCurrentBoard) return;
+        lbCurrentBoard = id;
+        Audio.play.uiClick();
+        renderLbBoards();
+        loadLbList();
+      });
+    });
   }
 
   // Build the four tier-selector chips in the overlay.
@@ -7560,7 +7817,7 @@
     lbListEl.innerHTML = '<div class="lb-status">Loading…</div>';
     let entries;
     try {
-      entries = await fetchLeaderboard(lbCurrentTier);
+      entries = await fetchLeaderboard(lbCurrentTier, lbCurrentBoard); // v0.47.0 — board
     } catch (_) {
       if (gen !== lbLoadGen) return; // superseded — a newer load owns the list
       lbListEl.innerHTML =
@@ -7597,6 +7854,8 @@
 
   function openLeaderboard() {
     lbCurrentTier = currentDifficultyId; // open on the tier you're playing
+    lbCurrentBoard = 'competitive'; // v0.47.0
+    renderLbBoards();
     renderLbTiers();
     loadLbList();
     hideOverlay(startScreen);
@@ -7637,7 +7896,12 @@
   function lbSubmissionAccepted(result) {
     return !!result && !result.error && Object.prototype.hasOwnProperty.call(result, 'rank');
   }
-  function handleLeaderboardOnGameOver(tier, score, asteroids) {
+  // v0.47.0 — "Rank #3 on Expert!" / "Rank #3 on Casual Expert!"
+  function lbRankText(rank, tier, board) {
+    if (rank == null) return '🏆 Score submitted';
+    return `🏆 Rank #${rank} on ${board === 'casual' ? 'Casual ' : ''}${DIFFICULTIES[tier].name}!`;
+  }
+  function handleLeaderboardOnGameOver(tier, score, asteroids, board) {
     const gen = ++lbResultGen;
     lbResultRankEl.style.display = 'none';
     lbResultEntryEl.style.display = 'none';
@@ -7650,18 +7914,19 @@
     lbSubmitBtn.dataset.tier = tier;
     lbSubmitBtn.dataset.score = String(score);
     lbSubmitBtn.dataset.asteroids = String(asteroids);
+    lbSubmitBtn.dataset.board = board; // v0.47.0
 
     lbResultEl.style.display = '';
     if (playerName) {
       // Submit in the background; reveal the rank when it lands.
       lbResultRankEl.style.display = '';
       lbResultRankEl.textContent = '🏆 Submitting…';
-      submitScore(tier, playerName, score, asteroids).then(result => {
+      submitScore(tier, playerName, score, asteroids, board).then(result => {
         // v0.45.0 — a late result still records its own acceptance (that
         // score DID go up; forgetting it would resubmit a duplicate row),
         // but only the current run may write to the results screen.
         if (gen !== lbResultGen) {
-          if (lbSubmissionAccepted(result)) markSubmitted(tier, score);
+          if (lbSubmissionAccepted(result)) markSubmitted(tier, score, board);
           return;
         }
         // v0.24.0 — a stored name can still bounce off the server filter
@@ -7674,10 +7939,8 @@
         }
         if (!result) { lbResultRankEl.textContent = '🏆 Couldn\'t reach leaderboard'; return; }
         if (!lbSubmissionAccepted(result)) { lbResultRankEl.textContent = '🏆 Score not accepted'; return; } // v0.45.0
-        markSubmitted(tier, score); // v0.25.2 — only re-submit on improvement
-        lbResultRankEl.textContent = (result.rank != null)
-          ? `🏆 Rank #${result.rank} on ${DIFFICULTIES[tier].name}!`
-          : '🏆 Score submitted';
+        markSubmitted(tier, score, board); // v0.25.2 — only re-submit on improvement
+        lbResultRankEl.textContent = lbRankText(result.rank, tier, board);
       });
     } else {
       // First submission — collect a name inline.
@@ -7723,6 +7986,7 @@
     const tier = lbSubmitBtn.dataset.tier;
     const score = parseInt(lbSubmitBtn.dataset.score) || 0;
     const asteroids = parseInt(lbSubmitBtn.dataset.asteroids) || 0;
+    const board = lbSubmitBtn.dataset.board; // v0.47.0
     lbResultEntryEl.style.display = 'none';
     lbNameMsg.style.display = 'none';
     lbResultRankEl.style.display = '';
@@ -7732,10 +7996,10 @@
     // immediately visible instead of hidden behind the keyboard.
     lbNameInput.blur();
     const gen = lbResultGen; // v0.45.0 — see handleLeaderboardOnGameOver
-    submitScore(tier, name, score, asteroids).then(result => {
+    submitScore(tier, name, score, asteroids, board).then(result => {
       if (gen !== lbResultGen) {
         // Late result: keep its bookkeeping, skip the UI (see above).
-        if (lbSubmissionAccepted(result)) { savePlayerName(name); markSubmitted(tier, score); }
+        if (lbSubmissionAccepted(result)) { savePlayerName(name); markSubmitted(tier, score, board); }
         return;
       }
       if (result && result.error === 'bad name') {
@@ -7749,10 +8013,8 @@
       // name (it was never accepted) or mark the score as submitted.
       if (!lbSubmissionAccepted(result)) { lbResultRankEl.textContent = '🏆 Score not accepted'; return; }
       savePlayerName(name); // only persist a name the server accepted
-      markSubmitted(tier, score); // v0.25.2 — only re-submit on improvement
-      lbResultRankEl.textContent = (result.rank != null)
-        ? `🏆 Rank #${result.rank} on ${DIFFICULTIES[tier].name}!`
-        : '🏆 Score submitted';
+      markSubmitted(tier, score, board); // v0.25.2 — only re-submit on improvement
+      lbResultRankEl.textContent = lbRankText(result.rank, tier, board);
     });
   }
   lbSubmitBtn.addEventListener('pointerdown', (e) => {
@@ -7914,6 +8176,7 @@
 
   // Play the stand-in ad. Resolves true only if it ran to completion —
   // cancelling grants nothing, which is how a real rewarded unit behaves.
+  let cancelAd = () => {}; // v0.47.0 — ends the ad on screen with no reward
   function playSimulatedAd() {
     return new Promise(resolve => {
       const gen = ++adSimGen;
@@ -7926,7 +8189,13 @@
         adSimScrim.classList.remove('active');
         resolve(ok);
       };
-      adSimSkip.onclick = () => finish(false);
+      // v0.47.0 — the tap that OPENED the ad still has its click to come, and
+      // the panel is already under the finger by then: WATCH AD on the
+      // continue screen sits where CANCEL appears, so the ad closed itself on
+      // the same tap. Ignore the button for its first moments.
+      const openedAt = performance.now();
+      cancelAd = () => finish(false);
+      adSimSkip.onclick = () => { if (performance.now() - openedAt > 400) cancelAd(); };
       const tick = () => {
         if (gen !== adSimGen) return;
         leftMs -= 100;
@@ -8621,6 +8890,57 @@
     hideOverlay(pauseScreen);
     gameOver({ quit: true });
   }
+  // v0.47.0 — stop whatever is running, from any point of a run: live play,
+  // the launch 3-2-1, or the 3-2-1 after RESUME. One function for the pause
+  // button and for backgrounding the app, so the two can't disagree.
+  // Returns true if it paused something.
+  //
+  // v0.45.0 — why the two countdowns are here at all. The 3-2-1 is a plain
+  // setTimeout chain; background timers are throttled but still fire, so
+  // hiding the app mid-countdown let it reach GO behind the launcher and the
+  // player came back to a live run already in progress.
+  //   - launch countdown → back to READY: nothing before GO has touched the
+  //     run (beginCountdown applies the launch burst in its onComplete), so
+  //     the player simply taps to start again.
+  //   - resume countdown (PAUSED + resuming) → back to the pause screen,
+  //     exactly as if RESUME had never been pressed.
+  function pauseNow() {
+    if (state === STATE.PLAY) { pauseGame(); return true; }
+    if (state === STATE.COUNTDOWN) {
+      cancelCountdown();
+      clearThrustHolds();
+      state = STATE.READY;
+      readyPromptEl.classList.add('active');
+      return true;
+    }
+    if (state === STATE.PAUSED && resuming) {
+      cancelCountdown();
+      clearThrustHolds();
+      resuming = false;
+      showOverlay(pauseScreen);
+      return true;
+    }
+    return false;
+  }
+  // The button is on screen exactly when pressing it would do something.
+  // Derived from state every frame (loop) rather than toggled at each of the
+  // dozen transitions, so no path can leave it stranded over a menu.
+  let pauseBtnShown = false;
+  function syncPauseButton() {
+    const show = state === STATE.PLAY || state === STATE.COUNTDOWN
+              || (state === STATE.PAUSED && resuming);
+    if (show === pauseBtnShown) return;
+    pauseBtnShown = show;
+    pauseBtn.classList.toggle('hidden', !show);
+    pauseBtn.disabled = !show; // out of the tab order while invisible
+  }
+  pauseBtn.disabled = true;
+  pauseBtn.addEventListener('pointerdown', (e) => {
+    // Not a thrust: the canvas must never see this press.
+    e.stopPropagation();
+    e.preventDefault();
+    if (pauseNow()) syncPauseButton();
+  });
   pauseResumeBtn.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
     e.preventDefault();
@@ -8644,28 +8964,11 @@
   // state-independent on purpose — nothing should ever outlive the app.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      if (state === STATE.PLAY) pauseGame();
-      // v0.45.0 — the two countdowns pause too. The 3-2-1 is a plain
-      // setTimeout chain; background timers are throttled but still fire,
-      // so hiding the app mid-countdown let it reach GO behind the launcher
-      // and the player came back to a live run already in progress, with no
-      // pause screen in between.
-      //   - launch countdown → back to READY: nothing before GO has touched
-      //     the run (beginCountdown applies the launch burst in its
-      //     onComplete), so the player simply taps to start again.
-      //   - resume countdown (PAUSED + resuming) → back to the pause screen,
-      //     exactly as if RESUME had never been pressed.
-      else if (state === STATE.COUNTDOWN) {
-        cancelCountdown();
-        clearThrustHolds();
-        state = STATE.READY;
-        readyPromptEl.classList.add('active');
-      } else if (state === STATE.PAUSED && resuming) {
-        cancelCountdown();
-        clearThrustHolds();
-        resuming = false;
-        showOverlay(pauseScreen);
-      }
+      pauseNow(); // v0.47.0 — PLAY and both countdowns; shared with the pause button
+      // v0.47.0 — an unanswered continue offer means an unbanked run, and
+      // Android can kill a hidden app without any further event. Settle it
+      // now. Not while an ad is up: a real ad may itself hide the page.
+      if (state === STATE.CONTINUE && !adSimScrim.classList.contains('active')) declineContinue();
       Audio.suspendAll();
     } else {
       // v0.46.0 — not a gesture: wake() only resumes what suspendAll() parked.
@@ -8712,6 +9015,8 @@
     // v0.36.0 — Esc dismisses a lesson card rather than quitting, matching
     // what the Android back button does in handleBackPress().
     else if (state === STATE.TUTORIAL_INFO) dismissTutorialCard();
+    // v0.47.0 — out of a running ad back to the offer, else "no thanks".
+    else if (state === STATE.CONTINUE) { if (!cancelRunningAd()) declineContinue(); }
   });
 
   // === Back button (history sentinel) ===
@@ -8756,6 +9061,13 @@
       Audio.play.uiBack();
       hideOverlay(leaderboardScreen);
       showOverlay(startScreen);
+      return true;
+    }
+    // v0.47.0 — back leaves a running ad (no reward) before anything else.
+    if (cancelRunningAd()) return true;
+    if (state === STATE.CONTINUE) {
+      Audio.play.uiBack();
+      declineContinue();
       return true;
     }
     if (state === STATE.PLAY) { pauseGame(); return true; }
@@ -8807,10 +9119,145 @@
   // off, and a parallel "ENDED" state would have to be added to every one
   // of those lists.
   const QUIT_RESULTS_DELAY_MS = 300;
+
+  // v0.43.0 — the crash theatrics belong to crashes. An ended run gets no
+  // shake, flash, explosion, haptic or death sting: nothing blew up.
+  // v0.47.0 — lifted out of gameOver() verbatim: a crash that leads to the
+  // continue offer needs the same explosion, and settling it later must not
+  // play it twice.
+  function crashEffects() {
+    shake = 18;
+    flashEl.style.opacity = String(0.6 * Accessibility.flashScale());
+    setTimeout(() => {
+      flashEl.style.opacity = '0';
+      flashEl.style.transition = 'opacity 0.4s';
+    }, 30);
+
+    addParticles(rocket.x, rocket.y, { n: 40, color: '#ff5a3c', speed: 5, life: 50, size: 3 });
+    addParticles(rocket.x, rocket.y, { n: 20, color: '#ffd86b', speed: 3, life: 40, size: 2 });
+
+    // Haptic on death (mobile only — silently ignored on desktop)
+    if (navigator.vibrate) navigator.vibrate([30, 40, 80]);
+    Audio.play.death();
+  }
+
+  // ======================================================================
+  // v0.47.0 — WATCH AN AD TO CONTINUE
+  // ======================================================================
+  // Dormant behind AD_REWARDS_AVAILABLE like the coin doubler: no ad network
+  // is connected, and the store listing still promises no ads. ?playtest=1
+  // shows it with the simulated ad.
+  //
+  // After a crash — before anything is banked or submitted — the player can
+  // watch an ad and carry on from where they were. Once per run. The price
+  // is that the run becomes CASUAL (continuedFrom is set), and gameOver()
+  // settles it as two parts:
+  //   - the TOTAL goes to the casual leaderboard, the casual bests and the
+  //     coin wallet;
+  //   - only what was earned BEFORE the ad counts toward competitive bests,
+  //     the Master unlock, ✦ milestones and lifetimeCoins. Same rule as the
+  //     coin doubler: an ad buys convenience, never progression.
+  // Nothing from a continued run is sent to the competitive board, not even
+  // the pre-ad score — so the offer warns the player when continuing would
+  // cost them a score that board doesn't have yet.
+  const CONTINUE_MIN_PAIRS = 5;      // don't nag over a run that barely began
+  const CONTINUE_TAP_GUARD_MS = 450; // frantic thrust taps must not pick an answer
+  let continueReadyAt = 0;
+
+  function canOfferContinue() {
+    return AD_REWARDS_AVAILABLE && !tutorialActive && !continuedFrom
+        && pairsPassed >= CONTINUE_MIN_PAIRS;
+  }
+  function offerContinue() {
+    state = STATE.CONTINUE;
+    clearThrustHolds();
+    Audio.stopThrust();
+    thrustSoundOn = false;
+    crashEffects();
+    setTimeout(() => {
+      if (state !== STATE.CONTINUE) return; // settled meanwhile (back / Esc)
+      const atStake = score > bestSubmitted(currentDifficultyId, 'competitive');
+      continueWarn.style.display = atStake ? '' : 'none';
+      if (atStake) {
+        continueWarn.textContent =
+          `Your ${score.toLocaleString()} would be a new competitive score. Continuing gives that up.`;
+      }
+      continueReadyAt = performance.now() + CONTINUE_TAP_GUARD_MS;
+      showOverlay(continueScreen);
+    }, 700);
+  }
+  function cancelRunningAd() {
+    if (!adSimScrim.classList.contains('active')) return false;
+    cancelAd();
+    return true;
+  }
+  function declineContinue() {
+    if (state !== STATE.CONTINUE) return;
+    hideOverlay(continueScreen);
+    gameOver({ declined: true });
+  }
+  async function acceptContinue() {
+    if (state !== STATE.CONTINUE || adSimScrim.classList.contains('active')) return;
+    const watched = await playSimulatedAd();
+    // Not watched to the end → back on the offer, nothing lost.
+    if (!watched || state !== STATE.CONTINUE) return;
+    continuedFrom = { score, pairsPassed, runCoins };
+    hideOverlay(continueScreen);
+    refreshTierBadge();
+    // Back to mid-field with a clear sky: whatever killed the run is still
+    // on screen, and so is everything behind it. Pairs removed here were
+    // never passed, so they were never counted. One shield, and the opening
+    // gravity ramp, so the first second isn't a second crash.
+    asteroids = [];
+    rocket.x = 90;
+    rocket.y = BASE_H / 2;
+    rocket.vy = 0;
+    rocket.rot = 0;
+    rocket.trail = [];
+    shake = 0;
+    shieldCharges = Math.max(shieldCharges, 1);
+    launchEaseLeftMs = getDifficulty().launchEaseMs || 0;
+    updateHud();
+    // From here it is exactly a pause being resumed: 3-2-1, then PLAY.
+    state = STATE.PAUSED;
+    resuming = false;
+    resumeGame();
+    // The ad can finish behind another app; wait on the pause screen then.
+    if (document.hidden) pauseNow();
+  }
+  continueAdBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (performance.now() < continueReadyAt) return;
+    ensureAudio();
+    Audio.play.uiClick();
+    acceptContinue();
+  });
+  continueNoBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (performance.now() < continueReadyAt) return;
+    // Keyboard focus can still reach this button behind a running ad.
+    if (adSimScrim.classList.contains('active')) return;
+    Audio.play.uiBack();
+    declineContinue();
+  });
+  // The run isn't banked while the offer is up, so a real close settles it
+  // rather than dropping the coins.
+  window.addEventListener('pagehide', () => {
+    if (state !== STATE.CONTINUE) return;
+    cancelRunningAd();
+    declineContinue();
+  });
+
   function gameOver(opts) {
     const quit = !!(opts && opts.quit === true);
-    // A crash can only come from PLAY; an END RUN only from PAUSED.
-    if (state !== (quit ? STATE.PAUSED : STATE.PLAY)) return;
+    const declined = !!(opts && opts.declined === true); // v0.47.0 — said no to the continue offer
+    // A crash can only come from PLAY; an END RUN only from PAUSED; a
+    // declined continue only from CONTINUE.
+    if (state !== (quit ? STATE.PAUSED : declined ? STATE.CONTINUE : STATE.PLAY)) return;
+    // v0.47.0 — hold the settlement while the player decides.
+    if (!quit && !declined && canOfferContinue()) { offerContinue(); return; }
     state = STATE.DEAD;
     endedByQuit = quit;
     clearThrustHolds(); // v0.43.0 — was thrusting/keyHeld = false; drops every hold source
@@ -8820,25 +9267,9 @@
     // game-over overlay appears at 700ms, so by the time RETRY/QUIT are
     // visible, input is flowing normally again.
     inputLockUntil = performance.now() + 500;
-    // v0.43.0 — the crash theatrics belong to crashes. An ended run gets no
-    // shake, flash, explosion, haptic or death sting: nothing blew up.
-    if (!quit) {
-      shake = 18;
-      flashEl.style.opacity = String(0.6 * Accessibility.flashScale());
-      setTimeout(() => {
-        flashEl.style.opacity = '0';
-        flashEl.style.transition = 'opacity 0.4s';
-      }, 30);
-
-      addParticles(rocket.x, rocket.y, { n: 40, color: '#ff5a3c', speed: 5, life: 50, size: 3 });
-      addParticles(rocket.x, rocket.y, { n: 20, color: '#ffd86b', speed: 3, life: 40, size: 2 });
-
-      // Haptic on death (mobile only — silently ignored on desktop)
-      if (navigator.vibrate) navigator.vibrate([30, 40, 80]);
-    }
     Audio.stopThrust();
     thrustSoundOn = false;
-    if (!quit) Audio.play.death();
+    if (!quit && !declined) crashEffects(); // a declined offer already exploded
     // v0.43.0 — set on every call, so a crash after an ended run reads
     // GAME OVER again.
     if (gameoverTitle) gameoverTitle.textContent = quit ? 'RUN ENDED' : 'GAME OVER';
@@ -8865,17 +9296,33 @@
     // be unfair — a 500 on Beginner isn't the same as a 500 on Master — so
     // we keep them separated.
     const tierId = currentDifficultyId;
-    const prevBestScore = bestScoreByTier[tierId] || 0;
-    const prevBestAsteroids = bestAsteroidsByTier[tierId] || 0;
-    const scoreIsNewBest = score > prevBestScore;
-    const roundIsNewBest = pairsPassed > prevBestAsteroids;
+    // v0.47.0 — `earned` is the part of the run flown without an ad: all of
+    // it for a normal run, the totals at the crash for a continued one. It
+    // is what competitive bests, the Master unlock, ✦ and lifetime coins
+    // read from here on. See the WATCH AN AD TO CONTINUE block.
+    const earned = continuedFrom || { score, pairsPassed, runCoins };
+    let scoreIsNewBest = earned.score > (bestScoreByTier[tierId] || 0);
+    let roundIsNewBest = earned.pairsPassed > (bestAsteroidsByTier[tierId] || 0);
     if (scoreIsNewBest) {
-      bestScoreByTier[tierId] = score;
+      bestScoreByTier[tierId] = earned.score;
       saveBestScoreByTier();
     }
     if (roundIsNewBest) {
-      bestAsteroidsByTier[tierId] = pairsPassed;
+      bestAsteroidsByTier[tierId] = earned.pairsPassed;
       saveBestAsteroidsByTier();
+    }
+    // v0.47.0 — a continued run's total is measured against casual bests, and
+    // those are what its results screen shows.
+    let shownBestScore = bestScoreByTier[tierId] || 0;
+    let shownBestRound = bestAsteroidsByTier[tierId] || 0;
+    if (continuedFrom) {
+      scoreIsNewBest = score > (casual.score[tierId] || 0);
+      roundIsNewBest = pairsPassed > (casual.asteroids[tierId] || 0);
+      if (scoreIsNewBest) casual.score[tierId] = score;
+      if (roundIsNewBest) casual.asteroids[tierId] = pairsPassed;
+      if (scoreIsNewBest || roundIsNewBest) saveCasualRecords();
+      shownBestScore = casual.score[tierId];
+      shownBestRound = casual.asteroids[tierId];
     }
 
     // === Master unlock check ===
@@ -8887,7 +9334,7 @@
     if (
       !isMasterUnlocked() &&
       tierId === MASTER_UNLOCK_TIER &&
-      score >= MASTER_UNLOCK_SCORE
+      earned.score >= MASTER_UNLOCK_SCORE // v0.47.0 — pre-ad score only
     ) {
       setMasterUnlocked();
       justUnlockedMaster = true;
@@ -8915,7 +9362,8 @@
     // v0.38.0 — credited RAW, deliberately NOT multiplied: lifetime drives
     // the NG+ reveal and the ✦ meter, so doubling it would let ads buy
     // Stars and therefore Master capstones. Convenience, not progression.
-    lifetimeCoins += coinsThisRun;
+    // v0.47.0 — and for a continued run, only the coins from before the ad.
+    lifetimeCoins += earned.runCoins;
     saveLifetimeCoins();
     if (bankMult > 1) {
       consumeCoinDoublerRun();
@@ -8930,7 +9378,7 @@
     // updated lifetime total. Meter = 1✦ per 100k lifetime (any tier,
     // idempotent). Milestones = up to 3✦ for this run's score on Master.
     const meterStarsThisRun = grantMeterStars();
-    const milestoneStarsThisRun = grantMasterMilestoneStars(score, tierId);
+    const milestoneStarsThisRun = grantMasterMilestoneStars(earned.score, tierId); // v0.47.0 — pre-ad score only
     const starsThisRun = meterStarsThisRun + milestoneStarsThisRun;
     // Did banking this run's coins just cross the NG+ threshold for the
     // first time? (ngPlusUnlocked() reads the now-updated lifetime.)
@@ -8954,8 +9402,10 @@
     // all-time local best, so a high pre-existing local best (e.g. the 5000+
     // Expert best everyone has from unlocking Master) no longer blocks the
     // first submission. score > 0 is implied since bestSubmitted defaults 0.
-    if (score > (bestSubmittedByTier[tierId] || 0)) {
-      handleLeaderboardOnGameOver(tierId, score, pairsPassed);
+    // v0.47.0 — a continued run goes to the casual board and nowhere else.
+    const board = continuedFrom ? 'casual' : 'competitive';
+    if (score > bestSubmitted(tierId, board)) {
+      handleLeaderboardOnGameOver(tierId, score, pairsPassed, board);
     } else {
       lbResultEl.style.display = 'none';
     }
@@ -8964,8 +9414,8 @@
     refreshGameoverTier();
     finalScoreEl.textContent = score.toLocaleString();
     finalRoundEl.textContent = pairsPassed.toLocaleString();
-    bestScoreEl.textContent = (bestScoreByTier[tierId] || 0).toLocaleString();
-    bestRoundEl.textContent = (bestAsteroidsByTier[tierId] || 0).toLocaleString();
+    bestScoreEl.textContent = shownBestScore.toLocaleString(); // v0.47.0 — casual best on a casual run
+    bestRoundEl.textContent = shownBestRound.toLocaleString();
     // Reset badge states before showing the overlay, then flip them on after
     // a beat so the transition animation plays (otherwise they'd be static).
     newBestScoreEl.classList.remove('show');
@@ -8981,7 +9431,7 @@
       unlockHintEl.textContent = '💡 Power-ups start appearing as you score higher';
     } else if (tierId === MASTER_UNLOCK_TIER && !isMasterUnlocked()) {
       // Nudge toward the unlock if they're close
-      const progress = Math.floor((score / MASTER_UNLOCK_SCORE) * 100);
+      const progress = Math.floor((earned.score / MASTER_UNLOCK_SCORE) * 100); // v0.47.0
       if (progress >= 40) {
         unlockHintEl.textContent = `🔒 ${progress}% toward Master unlock`;
       } else {
@@ -9023,7 +9473,7 @@
       }
     // v0.43.0 — an ended run has no death animation to sit through; a short
     // beat just lets the pause screen finish fading before results arrive.
-    }, quit ? QUIT_RESULTS_DELAY_MS : 700);
+    }, quit || declined ? QUIT_RESULTS_DELAY_MS : 700);
   }
 
   // --- Drawing ---
@@ -9790,6 +10240,7 @@
     // Hyperfocus. Rocket physics above stay on raw dt.
     const scroll = SCROLL * sdt;
     distance += scroll;
+    groundScroll += scroll; // v0.47.0 — the ground moves with the asteroids
 
     nextAsteroidX -= scroll;
     if (nextAsteroidX < BASE_W) {
@@ -10234,7 +10685,7 @@
     // HUD is already revealed by startGame(), so the pips must be too.
     // v0.36.0 — and TUTORIAL_INFO, so the shield pips stay visible behind
     // the card that is explaining them.
-    if (state === STATE.PLAY || state === STATE.DEAD || state === STATE.COUNTDOWN || state === STATE.PAUSED || state === STATE.READY || state === STATE.TUTORIAL_INFO) {
+    if (state === STATE.PLAY || state === STATE.DEAD || state === STATE.COUNTDOWN || state === STATE.PAUSED || state === STATE.READY || state === STATE.TUTORIAL_INFO || state === STATE.CONTINUE) {
       // v0.38.0 — coin doubler indicator. Shown while a charge is being
       // spent so the player can see what they watched the ad for. Says
       // COINS explicitly: this must never be mistaken for a score bonus.
@@ -10332,7 +10783,7 @@
     // and TUTORIAL_INFO skip all logic so the scene "renders exactly as it
     // froze", but the stars and planets scroll inside their draw functions,
     // so they kept drifting behind the pause scrim and the lesson cards.
-    const bgDt = (state === STATE.PAUSED || state === STATE.TUTORIAL_INFO) ? 0 : dt;
+    const bgDt = (state === STATE.PAUSED || state === STATE.TUTORIAL_INFO || state === STATE.CONTINUE) ? 0 : dt;
     drawPlanets(bgDt);
     drawStars(bgDt);
     // Hyperfocus: draw cyan halos around asteroids and coins BEFORE their
@@ -10367,7 +10818,7 @@
     drawParticles();
     // v0.43.0 — a run ended from the pause screen is DEAD for bookkeeping,
     // but nothing exploded: keep the rocket on screen behind the results.
-    if (state !== STATE.DEAD || endedByQuit) drawRocket();
+    if ((state !== STATE.DEAD || endedByQuit) && state !== STATE.CONTINUE) drawRocket(); // v0.47.0 — CONTINUE: it just exploded
     // Blast rings — expanding cyan circles from Reactive Shields pops.
     // Drawn after the rocket so the ring appears to emanate from it.
     for (const ring of blastRings) {
@@ -10434,7 +10885,59 @@
       ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
     }
 
+    drawGround(); // v0.47.0 — last, so it covers whatever falls past the floor
+
     ctx.restore();
+  }
+
+  // ======================================================================
+  // v0.47.0 — THE GROUND
+  // ======================================================================
+  // The field is BASE_H (600) units tall and its floor kills on contact, but
+  // the canvas is taller than that on any phone narrower than 3:5 — i.e. all
+  // of them. The strip below the floor was simply left blank, so players
+  // died to an invisible line with empty space under it. Now that strip is a
+  // solid, scrolling lunar surface whose lit edge IS the kill line.
+  //
+  // Purely visual: collisions still test BASE_H. The extra height was not
+  // given to the field on purpose — a taller field would mean different gaps
+  // and dives per phone, and scores on one leaderboard that aren't
+  // comparable.
+  const GROUND_TILE = 180; // craters repeat every this many units
+  const GROUND_CRATERS = [ // x within the tile, depth below the edge, radius
+    [22, 26, 9], [64, 58, 15], [104, 22, 6], [140, 44, 11], [172, 84, 8], [36, 104, 12], [118, 118, 17],
+  ];
+  let groundScroll = 0;
+  function drawGround() {
+    const depth = H - BASE_H;
+    if (depth <= 0.5) return;
+    const bottom = H + 20; // past the edge, so screen shake never uncovers it
+    const g = ctx.createLinearGradient(0, BASE_H, 0, H);
+    g.addColorStop(0, '#2b2140');
+    g.addColorStop(1, '#0c0914');
+    ctx.fillStyle = g;
+    ctx.fillRect(-20, BASE_H, BASE_W + 40, bottom - BASE_H);
+    const off = -(groundScroll % GROUND_TILE);
+    for (let x = off - GROUND_TILE; x < BASE_W + GROUND_TILE; x += GROUND_TILE) {
+      for (const [cx, cy, r] of GROUND_CRATERS) {
+        if (cy + r * 0.45 > depth) continue; // would poke out of a shallow strip
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(x + cx, BASE_H + cy, r, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(180, 160, 220, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(x + cx, BASE_H + cy + 1, r, r * 0.42, 0, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      }
+    }
+    // The kill line. Warm, because everything friendly in this game is cyan.
+    ctx.fillStyle = 'rgba(255, 122, 80, 0.16)';
+    ctx.fillRect(-20, BASE_H, BASE_W + 40, 7);
+    // Dimmed on the menu, where it would only be a stripe behind the panels.
+    ctx.fillStyle = state === STATE.MENU ? 'rgba(255, 138, 92, 0.3)' : '#ff8a5c';
+    ctx.fillRect(-20, BASE_H, BASE_W + 40, 2);
   }
 
   let nebulaGradient = null; // v0.46.0 — built once on first render()
@@ -10468,7 +10971,8 @@
     ctx.clearRect(0, 0, BASE_W, H);
 
     if (state === STATE.PLAY) update(dt);
-    else if (state === STATE.DEAD) updateDead(dt);
+    // v0.47.0 — CONTINUE: the explosion plays out, the world waits.
+    else if (state === STATE.DEAD || state === STATE.CONTINUE) updateDead(dt);
     else if (state === STATE.PAUSED || state === STATE.TUTORIAL_INFO) {
       // v0.26.0 — frozen. Deliberately NO logic here: the idle-float branch
       // below would teleport the rocket back to center mid-run, potentially
@@ -10489,6 +10993,7 @@
 
     render(dt);
     renderPowerupBadges();
+    syncPauseButton(); // v0.47.0
   }
 
   // Init
@@ -10503,6 +11008,7 @@
   setButtonsEnabled(settingsScreen, false);
   setButtonsEnabled(leaderboardScreen, false); // v0.24.0
   setButtonsEnabled(pauseScreen, false); // v0.26.0
+  setButtonsEnabled(continueScreen, false); // v0.47.0
   // v0.23.0 — retroactive NG+ grant on load. A player already past 100k
   // lifetime when 4B ships (the bar's been sitting capped at 100%) gets
   // their owed meter stars immediately, and the reveal toast fires once so

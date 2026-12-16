@@ -98,3 +98,11 @@ Not tamper-proof. Fine for a friends/small-audience board.
 ## Ship
 
 - Own release: **v0.24.0**. Rocket skins bump to **v0.25.0**.
+
+## Casual board (v0.47.0)
+
+Runs continued by watching an ad go to a separate board so the competitive one
+stays ad-free. Same endpoint with `board: "casual"` (POST body) or
+`?board=casual` (GET); stored under `casual-<tier>`. No `board` means
+competitive, under the original `<tier>` keys. Unknown boards get a 400. The
+client shows the switch only while ad-continue is available.
