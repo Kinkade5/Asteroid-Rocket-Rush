@@ -47,6 +47,8 @@
     justify-content: center;
     touch-action: manipulation;
     overscroll-behavior: none;
+    /* v0.47.0 — lets #wrap size its width from this padded box (cqh). */
+    container-type: size;
   }
   #wrap {
     position: relative;
@@ -56,8 +58,13 @@
        On a window shorter than 3:5 — a 720p laptop — the box used to be too
        wide for its height, which pushed the lethal floor (and the bottom
        ~60 units of the field) below the visible area. The 320px minimum
-       keeps menus usable in a phone held sideways. */
+       keeps menus usable in a phone held sideways.
+       cqh, not vh: the height below is a % of body's PADDED box, and vh
+       ignores the padding. On tablets and unfolded foldables with safe-area
+       insets that mismatch put the floor 20-40 units off screen. The vh
+       line is only the fallback for browsers without container units. */
     width: min(100%, 480px, max(320px, 60vh));
+    width: min(100%, 480px, max(320px, 60cqh));
     height: min(100%, 800px);
     aspect-ratio: 3/5;
     box-shadow: 0 0 80px rgba(100,150,255,0.15);
@@ -75,6 +82,7 @@
   body.fill-screen { background: linear-gradient(#05060f 50%, #0c0914 50%); }
   body.fill-screen #wrap {
     width: min(100%, max(320px, 60vh));
+    width: min(100%, max(320px, 60cqh));
     height: 100%;
     border-radius: 0;
     box-shadow: none;
@@ -107,6 +115,14 @@
      an invisible overlay. */
   .overlay.hidden { opacity: 0; pointer-events: none; }
   .overlay.gone { display: none !important; }
+  /* v0.47.0 — the two tallest overlays scroll when the screen is too short
+     for them (a phone held sideways in a browser), instead of pushing CLOSE
+     off the bottom with no way to reach it. 'safe' keeps the top reachable. */
+  #startScreen, #settingsScreen {
+    overflow-x: hidden;
+    overflow-y: auto;
+    justify-content: safe center;
+  }
   /* Disabled buttons truly can't be activated — stronger than pointer-events:none */
   .btn:disabled, .btn[aria-disabled="true"] {
     pointer-events: none !important;
@@ -551,7 +567,9 @@
     100% { opacity: 0; transform: scale(1.04); }
   }
   .title {
-    font-size: clamp(32px, 8vw, 52px);
+    /* v0.47.0 — 6.5vh: the game box's width follows the window's height on
+       short windows, so the title must too or it wraps onto two lines. */
+    font-size: min(clamp(32px, 8vw, 52px), 6.5vh);
     font-weight: 800;
     letter-spacing: 2px;
     background: linear-gradient(180deg, #ffd86b 0%, #ff5a9e 100%);
@@ -3602,6 +3620,16 @@
     }
   }
   window.addEventListener('resize', resize);
+  // v0.47.0 — with FILL SCREEN the box follows the safe-area insets, which can
+  // change without a window resize event, leaving the picture squashed.
+  // Skipped when the size is unchanged: assigning canvas.width clears it.
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      const r = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (Math.floor(r.width * dpr) !== canvas.width || Math.floor(r.height * dpr) !== canvas.height) resize();
+    }).observe(canvas);
+  }
 
   // --- Game state ---
   // v0.21.1 — COUNTDOWN added: a distinct pre-PLAY state that startGame()
@@ -8937,6 +8965,10 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       pauseNow(); // v0.47.0 — PLAY and both countdowns; shared with the pause button
+      // v0.47.0 — an unanswered continue offer means an unbanked run, and
+      // Android can kill a hidden app without any further event. Settle it
+      // now. Not while an ad is up: a real ad may itself hide the page.
+      if (state === STATE.CONTINUE && !adSimScrim.classList.contains('active')) declineContinue();
       Audio.suspendAll();
     } else {
       // v0.46.0 — not a gesture: wake() only resumes what suspendAll() parked.
@@ -9205,6 +9237,8 @@
     e.stopPropagation();
     e.preventDefault();
     if (performance.now() < continueReadyAt) return;
+    // Keyboard focus can still reach this button behind a running ad.
+    if (adSimScrim.classList.contains('active')) return;
     Audio.play.uiBack();
     declineContinue();
   });

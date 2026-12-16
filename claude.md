@@ -941,8 +941,11 @@ Inside `index.html`:
       solid scrolling surface whose lit edge is the kill line. Previously
       blank, so players died to an invisible floor. The score sits in it
       when it fits (`--hud-bottom`, set by `resize()`).
-    - `#wrap` width is also capped at 60vh: on short desktop windows the
-      floor used to be below the visible area.
+    - `#wrap` width is also capped at 60% of its height: on short desktop
+      windows the floor used to be below the visible area. Uses `cqh`
+      against body's padded box, NOT `vh`, which ignores safe-area insets
+      and hid the floor on tablets. A ResizeObserver re-measures when insets
+      change without a resize event. Menu and Settings scroll if too tall.
     - **Watch an ad to continue** — dormant behind `AD_REWARDS_AVAILABLE`
       (`?playtest=1` shows it with the simulated ad). New
       `STATE.CONTINUE` sits between the crash and the settlement; nothing
@@ -959,13 +962,16 @@ Inside `index.html`:
       COMPETITIVE / CASUAL switch shows only where ad-continue is available.
     - **Before `AD_REWARDS_ENABLED` can flip**: a real ad provider in place
       of `playSimulatedAd()`, the store description's "No ads" and the
-      Play "Contains ads" declaration, Data Safety, and `privacy.html`.
+      Play "Contains ads" declaration, Data Safety, and `privacy.html`. Also
+      code: a run is unbanked while its ad plays, so being killed mid-ad loses
+      it — store a pending settlement and settle it on next load. (Hiding the
+      app on the unanswered offer already settles it.)
     - Bug caught in testing: the tap that opens the simulated ad also clicked
       its CANCEL button (same spot), closing it instantly. CANCEL now ignores
       its first 400ms.
     - Verified in headless Chrome with real touch events and the real
-      leaderboard function over an in-memory store: 136 layout/pause checks
-      (9 viewports × 3 fill settings), 53 continue/casual checks, plus a
+      leaderboard function over an in-memory store: 158 layout/pause checks
+      (9 viewports × 3 fill settings, plus insets), 57 continue/casual checks, plus a
       v0.46.0-vs-v0.47.0 behaviour comparison with no differences beyond
       random sampling. **Not confirmed on a phone.**
 
