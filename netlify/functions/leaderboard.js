@@ -116,7 +116,14 @@ function isPlausible(score, asteroids) {
 }
 
 export default async (req) => {
-  const store = getStore('leaderboard');
+  // v0.46.0 — strong consistency. Blobs reads are eventually consistent by
+  // default (edges can lag a write by up to ~60s), and POST is a
+  // read-modify-write: a stale read there rebuilt the board from an old copy
+  // and silently dropped entries written in the meantime — and the client
+  // marks a score as submitted on success, so it never resends. Strong reads
+  // cost a little latency on a low-traffic board; worth it. (Two writes in
+  // the same instant can still race — see the RMW note in the POST branch.)
+  const store = getStore({ name: 'leaderboard', consistency: 'strong' });
 
   if (req.method === 'GET') {
     const tier = new URL(req.url).searchParams.get('tier');

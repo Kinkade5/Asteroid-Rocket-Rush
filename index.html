@@ -26,16 +26,22 @@
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
+  }
+  body {
     /* Respect safe areas in standalone/fullscreen mode (iOS notch, Android
        display cutouts). v0.26.0 — left/right added for Play Store (TWA)
        hardening: portrait cutouts are usually top/bottom, but rounded
-       corners and camera cutouts can intrude laterally on some devices. */
+       corners and camera cutouts can intrude laterally on some devices.
+       v0.45.0 — on body ONLY. This used to sit on the shared `html, body`
+       rule, so with border-box sizing the insets were subtracted twice and
+       the flex centre shifted; #wrap was also sized from 100vh/100vw, which
+       ignores the padding entirely. Net effect on a phone with insets: the
+       game box ran past the bottom of the screen by about the size of the
+       insets. #wrap below now sizes from body's padded content box. */
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
-  }
-  body {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -44,10 +50,11 @@
   }
   #wrap {
     position: relative;
-    width: min(100vw, 480px);
-    height: min(100vh, 800px);
+    /* v0.45.0 — % of body's content box (viewport minus safe-area insets),
+       was 100vw/100vh which overflowed whenever insets were non-zero. */
+    width: min(100%, 480px);
+    height: min(100%, 800px);
     aspect-ratio: 3/5;
-    max-height: 100vh;
     box-shadow: 0 0 80px rgba(100,150,255,0.15);
     border-radius: 12px;
     overflow: hidden;
@@ -549,6 +556,14 @@
   /* v0.43.0 — the start-screen hint doubles as the "storage is blocked,
      progress won't be saved" notice; amber so it isn't read as flavour text. */
   .hint.hint-warn { color: #ffb84d; }
+  /* v0.46.0 — shown when another tab of the game has taken over the save. */
+  .tab-conflict-banner {
+    position: absolute; left: 8px; right: 8px; top: 8px; z-index: 60;
+    padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,184,77,0.6);
+    background: rgba(40, 24, 6, 0.92); color: #ffb84d;
+    font: 600 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    text-align: center; cursor: pointer;
+  }
   /* === Game over screen === */
   .gameover-title {
     font-size: clamp(24px, 6vw, 34px);
@@ -2117,7 +2132,7 @@
       <div class="scoreboard-tease">🔒 Something awaits...</div>
     </div>
     <div class="hint" id="startHint">Hold to thrust • Tap to boost</div>
-    <div class="version-badge" id="versionBadge">v0.44.0</div>
+    <div class="version-badge" id="versionBadge">v0.46.0</div>
   </div>
   <div id="gameOverScreen" class="overlay hidden gone">
     <div class="gameover-tier" id="gameoverTier"></div>
@@ -2293,19 +2308,21 @@
     <div class="settings-panel">
       <div class="settings-title">SETTINGS</div>
       <div class="settings-row">
-        <span>MUSIC</span>
-        <div class="toggle on" id="musicToggle" role="switch" aria-checked="true"></div>
+        <span id="musicToggleLabel">MUSIC</span>
+        <!-- v0.46.0 — tabindex + aria-labelledby: focusable and named for
+             keyboard / screen-reader users (activation bridge in the script). -->
+        <div class="toggle on" id="musicToggle" role="switch" aria-checked="true" tabindex="0" aria-labelledby="musicToggleLabel"></div>
       </div>
       <div class="settings-row">
-        <span>SOUND EFFECTS</span>
-        <div class="toggle on" id="sfxToggle" role="switch" aria-checked="true"></div>
+        <span id="sfxToggleLabel">SOUND EFFECTS</span>
+        <div class="toggle on" id="sfxToggle" role="switch" aria-checked="true" tabindex="0" aria-labelledby="sfxToggleLabel"></div>
       </div>
       <!-- v0.15.0 — Accessibility: reduce shake/flash/particle intensity
            for motion-sensitive players. Default respects the OS's
            prefers-reduced-motion setting on first visit. -->
       <div class="settings-row">
-        <span>REDUCE MOTION</span>
-        <div class="toggle" id="motionToggle" role="switch" aria-checked="false"></div>
+        <span id="motionToggleLabel">REDUCE MOTION</span>
+        <div class="toggle" id="motionToggle" role="switch" aria-checked="false" tabindex="0" aria-labelledby="motionToggleLabel"></div>
       </div>
       <!-- v0.44.0 — SEND FEEDBACK. A plain mailto: link, deliberately: it
            opens the player's own mail app with a pre-filled draft they can
@@ -2357,6 +2374,17 @@
   // a reload. `storagePersists` records which world we're in so the menu
   // can say so (see the init block at the bottom of this script).
   let storagePersists = false;
+  // v0.46.0 — called (once) if a write starts failing mid-session; set
+  // later by the init block, which owns the menu notice.
+  let onStorageWriteFailed = null;
+  // v0.46.0 — this tab no longer owns the save: another tab of the game has
+  // written to it (see the 'storage' listener near the end of this script).
+  // Every rocketRush* value here was read once at boot and is written back
+  // whole, so two live tabs overwrite each other key by key — ✦ spent in
+  // one tab never charged, banked coins rolled back, even a stale Master
+  // milestone ledger re-paying ✦. Once ownership is lost, this tab's writes
+  // stay in its in-memory overlay and never reach the real store.
+  let saveOwnershipLost = false;
   const localStorage = (() => {
     let real = null;
     try {
@@ -2374,10 +2402,18 @@
       },
       setItem(key, value) {
         const v = String(value);
+        if (saveOwnershipLost) { overlay.set(key, v); return; } // v0.46.0
         try {
           if (real) { real.setItem(key, v); overlay.delete(key); return; }
         } catch (_) { /* fall through to the overlay */ }
         overlay.set(key, v);
+        // v0.46.0 — the startup probe can pass and writes still fail later
+        // (quota, storage revoked under the page). Flip the flag so the
+        // player is told, instead of silently saving nothing from here on.
+        if (storagePersists && real) {
+          storagePersists = false;
+          if (onStorageWriteFailed) onStorageWriteFailed();
+        }
       },
       removeItem(key) {
         overlay.delete(key);
@@ -2389,7 +2425,7 @@
   // ======================================================================
   // VERSION — bump this when you ship a change. Shown on the main menu.
   // ======================================================================
-  const GAME_VERSION = 'v0.44.0';
+  const GAME_VERSION = 'v0.46.0';
 
   // ======================================================================
   // PHASE 2 — MASTER SHOP & NG+ SCAFFOLDING (feature-flagged, hidden)
@@ -2458,6 +2494,13 @@
   const COIN_DOUBLER_MULT      = 2;   // banked-coin multiplier while active
   const COIN_DOUBLER_RUNS      = 3;   // runs granted per ad watched
   const COIN_DOUBLER_MAX_DAILY = 3;   // grants per calendar day
+  // v0.46.0 — ONE ceiling on banked charges, enforced at grant time AND
+  // used by the load clamp. Before, grants had no total cap (unused charges
+  // carry over midnight, so day 1 + day 2 could bank 18) while the load
+  // clamp cut anything above 9 — a reload silently deleted charges the
+  // player had watched ads for. Now a grant that would overflow is refused
+  // up front, so the clamp only ever touches a corrupt or hand-edited save.
+  const COIN_DOUBLER_MAX_BANKED = COIN_DOUBLER_RUNS * COIN_DOUBLER_MAX_DAILY;
 
   // ======================================================================
   // v0.39.0 — SKILL TREE (feature-flagged, hidden)
@@ -2532,6 +2575,18 @@
     // click SFX still sees state 'suspended' — but its note lands the
     // instant the resume resolves, which is exactly what the player expects.
     let resumePending = false;
+    // v0.46.0 — Chrome does NOT always settle a resume() promise: one
+    // issued before user activation parks indefinitely, and one that is
+    // followed by suspend() while in flight is dropped. So "a resume is in
+    // flight" must not be trusted forever. resumeIssuedAt bounds it (see
+    // resumeInFlight), and resumeGen lets only the NEWEST resume's .then()
+    // act — an older one that does settle late can't undo newer intent.
+    let resumeIssuedAt = 0;
+    let resumeGen = 0;
+    const RESUME_TRUST_MS = 1000;
+    function resumeInFlight() {
+      return resumePending && (performance.now() - resumeIssuedAt) < RESUME_TRUST_MS;
+    }
 
     // Music sequencer state
     let musicRunning = false;
@@ -2586,11 +2641,7 @@
 
     // Some browsers (iOS Safari) suspend the context — bump it awake.
     function resume() {
-      if (ctx && ctx.state === 'suspended') {
-        resumePending = true; // v0.28.2 — see declaration
-        ctx.resume().then(() => { resumePending = false; })
-                    .catch(() => { resumePending = false; });
-      }
+      if (ctx && ctx.state === 'suspended') doResume(); // v0.46.0 — one resume path
     }
 
     function ready() { return ctx !== null; }
@@ -2637,7 +2688,7 @@
       // scheduled on a halted clock would all fire, stale, at the next
       // resume. A skipped SFX is correct; a delayed burst of them is not.
       // Exception: a resume already in flight (see resumePending).
-      if (!ctx || (ctx.state !== 'running' && !resumePending)) return;
+      if (!ctx || (ctx.state !== 'running' && !resumeInFlight())) return; // v0.46.0 — bounded
       const t0 = now() + delay;
       const osc = ctx.createOscillator();
       osc.type = type;
@@ -2657,7 +2708,7 @@
     // Filtered white noise burst — for explosions, debris, snare-like hits
     function noise({ dur = 0.3, gain = 0.3, filterFreq = 2000, filterQ = 1, delay = 0, sweepTo = null, type = 'lowpass' }) {
       // v0.28.2 — same suspended-clock guard as tone(), see there.
-      if (!ctx || (ctx.state !== 'running' && !resumePending)) return;
+      if (!ctx || (ctx.state !== 'running' && !resumeInFlight())) return; // v0.46.0 — bounded
       const t0 = now() + delay;
       const bufSize = Math.max(1, Math.floor(ctx.sampleRate * dur));
       const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
@@ -2978,6 +3029,18 @@
       const schedule = () => {
         if (!musicRunning) return;
         const lookAhead = 0.5; // sec
+        // v0.46.0 — skip beats that are already in the past. After a main-
+        // thread stall longer than the lookahead (GC, a slow shop render on a
+        // low-end phone) the loop used to schedule every missed beat with a
+        // past `when`, and Web Audio starts those immediately — all at once,
+        // as one stacked chord blast. Jumping to the next beat on the grid
+        // drops them instead, and keeps the pattern aligned to the bar.
+        // 50ms of tolerance so ordinary timer jitter never drops a beat
+        // (including beat 0 on the very first pass).
+        const behind = now() - musicStartTime;
+        if (musicStartTime + nextMusicBeat * musicBeatLen < now() - 0.05) {
+          nextMusicBeat = Math.ceil(behind / musicBeatLen);
+        }
         while (musicStartTime + nextMusicBeat * musicBeatLen < now() + lookAhead) {
           scheduleMusicBeat(nextMusicBeat, musicStartTime + nextMusicBeat * musicBeatLen);
           nextMusicBeat++;
@@ -3009,28 +3072,105 @@
     //
     // Suspending the AudioContext is the one operation that covers all
     // three: it halts the clock, so queued notes never sound.
+    //
+    // v0.46.0 — suspend()/resume() are ASYNC: ctx.state only changes when
+    // the promise settles. The v0.28.1 pair read ctx.state as if it were
+    // the target state, which broke on quick hide/show flicks in both
+    // directions (both reproduced against the real module with a fake
+    // AudioContext):
+    //   - hide while a resume() is still in flight: state still read
+    //     'suspended', so no suspend was issued; the resume then landed and
+    //     started the music OVER THE LAUNCHER — the v0.28.1 bug, by race.
+    //   - show while a suspend() is still in flight: state still read
+    //     'running', so wake() restarted the sequencer; the suspend then
+    //     landed and left the game silent until the next tap.
+    // Now the module tracks INTENT (`wantSuspended`) and every settle
+    // re-checks it, so whichever request was made last wins.
+    let wantSuspended = false;   // the app is backgrounded; audio should be parked
+    let suspendPending = false;  // a ctx.suspend() has not settled yet
+    // v0.46.0 — true only when suspendAll() parked a context that was
+    // running (or about to be). Only then may a NON-gesture path resume it:
+    // a context that has run has had its user activation, so resume() is
+    // honoured immediately. A context that has never run (the TWA's
+    // autoplay-blocked launch state) must be left for the first gesture —
+    // a resume() issued without one parks, and a parked resume is what
+    // v0.28.6 identified as the two-tap culprit.
+    let suspendedByUs = false;
+
     function suspendAll() {
       if (!ctx) return;
+      wantSuspended = true;
       stopMusic();
       stopThrust();
-      if (ctx.state === 'running') ctx.suspend().catch(() => {});
+      if (ctx.state === 'running' || resumeInFlight()) {
+        suspendedByUs = true;
+        issueSuspend();
+      }
+    }
+
+    function issueSuspend() {
+      // A resume still in flight is abandoned by Chrome once suspend() is
+      // called (its promise never settles) — stop waiting on it.
+      resumePending = false;
+      resumeGen++;
+      suspendPending = true;
+      ctx.suspend().then(() => {
+        suspendPending = false;
+        // Shown again before the suspend landed → undo it now.
+        if (!wantSuspended && !document.hidden) doResume();
+      }, () => { suspendPending = false; });
+    }
+
+    // Starts the sequencer only if nothing has asked for silence since.
+    function restartMusicIfWanted() {
+      if (wantSuspended || document.hidden) return;
+      if (settings.musicOn && !musicRunning) startMusic();
+    }
+
+    function doResume() {
+      const gen = ++resumeGen;
+      resumePending = true; // v0.28.2 — see declaration
+      resumeIssuedAt = performance.now();
+      ctx.resume().then(() => {
+        if (gen !== resumeGen) return; // superseded by a newer request
+        resumePending = false;
+        if (wantSuspended || document.hidden) {
+          // Hidden again while the resume was in flight — re-park.
+          issueSuspend();
+          return;
+        }
+        suspendedByUs = false;
+        restartMusicIfWanted();
+      }, () => { if (gen === resumeGen) resumePending = false; });
     }
 
     // Counterpart to suspendAll(). Restarts the sequencer from beat 0 —
     // the loop is ambient, so there's no musical seam worth preserving
     // across a backgrounding. Restart is chained off resume() so the
     // scheduler never reads a frozen currentTime.
-    function wake() {
+    //
+    // v0.46.0 — `fromGesture` says whether a user gesture is driving this
+    // call. ensureAudio() (every first-touch path) passes true. The
+    // visibility/pageshow returns pass false and may only resume a context
+    // suspendAll() itself parked; returning to the app before ever tapping
+    // used to issue exactly the non-gesture resume() v0.28.6 banned.
+    //
+    // Every GESTURE issues a fresh resume(), even if one looks pending. That
+    // is what makes the path self-healing: an earlier resume may have parked
+    // (issued before activation) or been dropped, and only a new resume()
+    // made with activation recovers it. (v0.46.0's first draft skipped the
+    // resume while one was "pending" and could go silent for the session —
+    // caught in verification.) Extra resume() calls on a running or resuming
+    // context are harmless.
+    function wake(fromGesture = false) {
       if (!ctx) return;
-      const restartMusic = () => {
-        if (settings.musicOn && !musicRunning) startMusic();
-      };
-      if (ctx.state === 'suspended') {
-        resumePending = true; // v0.28.2 — see declaration
-        ctx.resume().then(() => { resumePending = false; restartMusic(); })
-                    .catch(() => { resumePending = false; });
+      wantSuspended = false;
+      if (suspendPending && !fromGesture) return; // its .then() resumes for us
+      if (ctx.state === 'suspended' || suspendPending) {
+        if (!fromGesture && !suspendedByUs) return;
+        doResume();
       } else {
-        restartMusic();
+        restartMusicIfWanted();
       }
     }
 
@@ -3274,18 +3414,30 @@
   // sent by the game: this only pre-fills an email the player sees and
   // sends (or doesn't) themselves. One address, one line to change.
   const FEEDBACK_EMAIL = 'AstralGamer444@gmail.com';
+  // v0.46.0 — first game-loop error this session, set by loop(). Declared
+  // up here (not beside loop) because buildFeedbackHref() runs at init.
+  let lastLoopError = '';
   const feedbackLink = document.getElementById('feedbackLink');
-  if (feedbackLink) {
+  // v0.46.0 — rebuilt at click time (a click handler runs before the link's
+  // default navigation) so the draft can also carry the first game-loop
+  // error, if one happened this session (see loop()). That's the one bug
+  // report a tester can't describe: "it froze".
+  function buildFeedbackHref() {
     const subject = `Rocket Rush feedback (${GAME_VERSION})`;
-    const body = [
+    const lines = [
       'What happened, or what would you like to see?',
       '',
       '',
       '---',
       `Version: ${GAME_VERSION}`,
       `Device: ${navigator.userAgent}`,
-    ].join('\n');
-    feedbackLink.href = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    ];
+    if (lastLoopError) lines.push(`Error: ${lastLoopError}`);
+    return `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\n'))}`;
+  }
+  if (feedbackLink) {
+    feedbackLink.href = buildFeedbackHref();
+    feedbackLink.addEventListener('click', () => { feedbackLink.href = buildFeedbackHref(); });
   }
 
   // Render version from the single source of truth (GAME_VERSION above)
@@ -3360,7 +3512,7 @@
   // geometry are untouched.
   //
   // Per-tier windows (see DIFFICULTIES): tutorial 1400, beginner 1100,
-  // intermediate 600, expert 380, master 0. Master's `0` disables the ramp
+  // intermediate 480, expert 250, master 0. Master's `0` disables the ramp
   // entirely — its opening drop is part of the tier's identity.
   //
   // Frame-driven (decremented by dt in update) rather than wall-clock, so
@@ -4008,7 +4160,18 @@
   // === Persistent currency ===
   // bankedCoins: wallet, spent in the shop. Grows by runCoins at end of run.
   // runCoins: coins picked up in the current run (count, not score value).
-  let bankedCoins = parseInt(localStorage.getItem('rocketRushBankedCoins') || '0');
+  // v0.45.0 — every integer currency/ledger key loads through here. The old
+  // `parseInt(getItem(k) || '0')` had no NaN fallback, and NaN is sticky:
+  // one corrupted value ('abc', a hand-edit, a half-written save) became
+  // NaN, was saved back as the string "NaN", and stayed NaN on every launch.
+  // Worse, `bankedStars < cost` is false for NaN, so a NaN ✦ wallet let
+  // every Master purchase through for free. Anything non-finite or negative
+  // reads as 0.
+  function loadSaveInt(key) {
+    const n = parseInt(localStorage.getItem(key), 10);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  }
+  let bankedCoins = loadSaveInt('rocketRushBankedCoins');
   let runCoins = 0;
 
   // Upgrades — loaded from localStorage with a default shape. Using a
@@ -4053,21 +4216,42 @@
   // instead, every tier bought between now and the post-launch flag flip
   // would fall outside the exemption and re-introduce the exact wall this
   // exists to prevent. The honest grandfather point is when gating begins.
+  // v0.46.0 — declared ABOVE the load call on purpose: a const read before
+  // its declaration is a TDZ ReferenceError, which the try/catches inside
+  // the loader would swallow — the snapshot would silently never persist
+  // (caught in verification with the flag flipped on).
+  const SKILL_TREE_GF_KEY = 'rocketRushSkillTreeGrandfatheredLive';
   let skillTreeGrandfathered = loadSkillTreeGrandfathered();
 
+  //
+  // v0.46.0 — only the REAL flip persists the snapshot. A ?playtest=1 load
+  // makes SKILL_TREE_AVAILABLE true too, and used to write the snapshot to
+  // storage — after which every later load (including the eventual real
+  // launch) read that early, stale snapshot back and never took a new one.
+  // Exactly the "snapshot too early" wall described above, and it broke
+  // the v0.39.0 promise that playtest is for that page load only. Playtest
+  // now builds the snapshot in memory on every load and never touches
+  // storage. The live key was also renamed, and the old one is deleted on
+  // sight, so a snapshot an earlier playtest build already wrote can never
+  // be mistaken for the real one.
   function loadSkillTreeGrandfathered() {
+    try { localStorage.removeItem('rocketRushSkillTreeGrandfathered'); } catch (_) {}
     if (!SKILL_TREE_AVAILABLE) return {};
-    try {
-      const raw = localStorage.getItem('rocketRushSkillTreeGrandfathered');
-      if (raw) return JSON.parse(raw) || {};
-    } catch (_) { /* fall through to a fresh snapshot */ }
+    if (SKILL_TREE_ENABLED) {
+      try {
+        const raw = localStorage.getItem(SKILL_TREE_GF_KEY);
+        if (raw) return JSON.parse(raw) || {};
+      } catch (_) { /* fall through to a fresh snapshot */ }
+    }
     const snap = {};
     for (const def of UPGRADE_DEFS) {
       if (upgrades[def.line][def.stat] > 0) snap[def.id] = true;
     }
-    try {
-      localStorage.setItem('rocketRushSkillTreeGrandfathered', JSON.stringify(snap));
-    } catch (_) {}
+    if (SKILL_TREE_ENABLED) {
+      try {
+        localStorage.setItem(SKILL_TREE_GF_KEY, JSON.stringify(snap));
+      } catch (_) {}
+    }
     return snap;
   }
 
@@ -4134,7 +4318,7 @@
       const p = JSON.parse(raw) || {};
       // Clamp on load for the same reason loadUpgrades() does: a hand-edited
       // or corrupt save must not grant an unbounded multiplier.
-      coinDoublerRuns = Math.max(0, Math.min(COIN_DOUBLER_RUNS * COIN_DOUBLER_MAX_DAILY,
+      coinDoublerRuns = Math.max(0, Math.min(COIN_DOUBLER_MAX_BANKED, // v0.46.0
                                              Math.floor(Number(p.runs) || 0)));
       coinDoublerDay = typeof p.day === 'string' ? p.day : '';
       coinDoublerGrants = Math.max(0, Math.floor(Number(p.grants) || 0));
@@ -4153,6 +4337,10 @@
     if (coinDoublerDay !== todayKey()) return COIN_DOUBLER_MAX_DAILY;
     return Math.max(0, COIN_DOUBLER_MAX_DAILY - coinDoublerGrants);
   }
+  // v0.46.0 — would one more grant fit under COIN_DOUBLER_MAX_BANKED?
+  function coinDoublerHasRoom() {
+    return coinDoublerRuns + COIN_DOUBLER_RUNS <= COIN_DOUBLER_MAX_BANKED;
+  }
   function coinDoublerActive() {
     return AD_REWARDS_AVAILABLE && coinDoublerRuns > 0;
   }
@@ -4167,6 +4355,7 @@
   function grantCoinDoubler() {
     if (!AD_REWARDS_AVAILABLE) return false;
     if (coinDoublerGrantsLeft() <= 0) return false;
+    if (!coinDoublerHasRoom()) return false; // v0.46.0 — never overflow the bank
     const today = todayKey();
     if (coinDoublerDay !== today) { coinDoublerDay = today; coinDoublerGrants = 0; }
     coinDoublerGrants++;
@@ -4270,7 +4459,7 @@
   // Named `bankedStars` (not just `stars`) for two reasons: (1) mirrors the
   // existing `bankedCoins` naming pattern, (2) avoids collision with the
   // pre-existing `stars` array used for the background starfield.
-  let bankedStars = parseInt(localStorage.getItem('rocketRushStars') || '0');
+  let bankedStars = loadSaveInt('rocketRushStars'); // v0.45.0 — NaN-safe
   function saveBankedStars() {
     try { localStorage.setItem('rocketRushStars', String(bankedStars)); } catch (_) {}
   }
@@ -4286,8 +4475,8 @@
   let lifetimeCoins = loadLifetimeCoins();
   function loadLifetimeCoins() {
     const raw = localStorage.getItem('rocketRushLifetimeCoins');
-    if (raw !== null) return parseInt(raw) || 0;
-    const seed = Math.max(0, parseInt(localStorage.getItem('rocketRushBankedCoins') || '0'));
+    if (raw !== null) return loadSaveInt('rocketRushLifetimeCoins'); // v0.45.0 — also rejects negatives
+    const seed = loadSaveInt('rocketRushBankedCoins');
     try { localStorage.setItem('rocketRushLifetimeCoins', String(seed)); } catch (_) {}
     return seed;
   }
@@ -4326,7 +4515,7 @@
   // load (retroactive) with no double-grants. v0.25.0's cheaper schedule only
   // ever raises the earned count, so returning players get owed stars, never
   // a clawback.
-  let meterStarsGranted = parseInt(localStorage.getItem('rocketRushMeterStarsGranted') || '0');
+  let meterStarsGranted = loadSaveInt('rocketRushMeterStarsGranted'); // v0.45.0 — NaN-safe
   function saveMeterStarsGranted() {
     try { localStorage.setItem('rocketRushMeterStarsGranted', String(meterStarsGranted)); } catch (_) {}
   }
@@ -4412,6 +4601,39 @@
   function markNgPlusRevealSeen() {
     ngPlusRevealSeen = true;
     try { localStorage.setItem('rocketRushNgPlusRevealSeen', '1'); } catch (_) {}
+  }
+
+  // v0.46.0 — celebration toasts are owned by the results screen they were
+  // earned on. They used to be bare setTimeouts (Master unlock at +500ms,
+  // NG+ reveal at +500/+3600ms) with no guard, so tapping RETRY quickly let
+  // them pop over the READY prompt or the countdown, with haptics — and the
+  // one-time NG+ reveal was spent on a screen where the player was about
+  // to fly. Starting a run now cancels everything pending; a reveal that
+  // never got shown is still owed, and goToMenu() shows it on the menu.
+  let celebrationTimers = [];
+  let ngRevealPending = false;
+  function scheduleCelebration(fn, delay) {
+    celebrationTimers.push(setTimeout(fn, delay));
+  }
+  function cancelCelebrations() {
+    celebrationTimers.forEach(clearTimeout);
+    celebrationTimers = [];
+    ngRevealPending = false;
+    unlockToast.classList.remove('show');
+    ngplusToast.classList.remove('show');
+  }
+  // The one path to the "Signal Decoded" toast (results screen, load and
+  // menu). Idempotent: no-op once seen or while one is already queued.
+  function scheduleNgPlusReveal(delay) {
+    if (ngPlusRevealSeen || ngRevealPending) return;
+    ngRevealPending = true;
+    scheduleCelebration(() => {
+      ngRevealPending = false;
+      ngplusToast.classList.add('show');
+      markNgPlusRevealSeen();
+      if (navigator.vibrate) navigator.vibrate([30, 50, 30, 50, 30, 50, 90]);
+      scheduleCelebration(() => ngplusToast.classList.remove('show'), 2900);
+    }, delay);
   }
 
   // === Master Shop wares ===
@@ -4661,7 +4883,15 @@
   function savePowerupFilters() {
     try { localStorage.setItem('rocketRushPowerupFilters', JSON.stringify(powerupFilters)); } catch (_) {}
   }
-  function isPowerupAllowed(type) { return powerupFilters[type] === true; }
+  // v0.46.0 — a type whose switch hasn't been bought always spawns. The
+  // filters were free for a few hours in v0.30.0/v0.31.0, and v0.32.0 added
+  // the paywall without migrating the stored settings, so a save that had
+  // switched types off then kept that spawn table for 0✦ — while its locked
+  // card showed no switch at all to explain why. The stored value is kept
+  // (not reset): buying the switch later picks it back up as it was.
+  function isPowerupAllowed(type) {
+    return !isFilterUnlocked(type) || powerupFilters[type] === true;
+  }
   // ======================================================================
   // v0.32.0 — PAID POWERUP FILTERS
   // ======================================================================
@@ -5730,7 +5960,9 @@
       // resume() would come back silent. Browsers may also refuse to resume
       // outside a user gesture, which makes this gesture-driven path the
       // reliable place to recover. Idempotent — no-op when already running.
-      Audio.wake();
+      // v0.46.0 — `true`: this IS a gesture, so wake() may resume a context
+      // that has never run (the autoplay-blocked launch state).
+      Audio.wake(true);
     }
   }
 
@@ -5754,6 +5986,73 @@
   // braces. keydown too, for desktop parity (any key is a user activation).
   document.addEventListener('pointerdown', () => { ensureAudio(); }, { capture: true, passive: true });
   document.addEventListener('keydown', () => { ensureAudio(); }, { capture: true });
+  // v0.46.0 — THE TWO-TAP BUG, root cause. On a touchscreen, pointerdown /
+  // touchstart are NOT activation-triggering events in Chrome: user
+  // activation is granted on the RELEASE (pointerup / touchend). So the
+  // first tap's resume(), issued from pointerdown above, always ran without
+  // activation and parked — and nothing issued another until the second
+  // tap's pointerdown, by which point the first release had granted
+  // activation. That is exactly "music starts on the second tap", and why
+  // it never reproduced with a desktop mouse (a mouse pointerdown IS
+  // activation-triggering). Reproduced headless with real CDP touch events
+  // during v0.46.0 verification. Unlocking on the release too makes the
+  // first tap's own release issue a resume() that runs. The pointerdown
+  // hook stays: on a mouse, and on every tap after the first, it is
+  // already allowed and is the snappier of the two.
+  document.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'mouse') ensureAudio();
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', () => { ensureAudio(); }, { capture: true, passive: true });
+
+  // v0.46.0 — keyboard and screen-reader activation. Every control here
+  // binds `pointerdown` (snappier than click on touch), and nothing else.
+  // But Enter on a focused button, and Android TalkBack's double-tap, arrive
+  // as a `click` with NO pointerdown in front of it — so for keyboard and
+  // TalkBack users no menu button, shop card or toggle did anything.
+  // Rather than doubling up ~40 handlers, one bridge re-dispatches such a
+  // click as a pointerdown on the control, which runs the existing handler
+  // unchanged. A click that follows a real pointerdown is ignored (that
+  // handler already ran), so mouse and touch never fire twice.
+  // Never bridged: the canvas and the lesson-card scrim — both treat a
+  // pointerdown as the START of a held press and wait for a release that a
+  // keyboard activation would never send (thrust would stick on).
+  // A pointer's own click is dispatched straight after its pointerup, so
+  // "was there a real pointerup just now" identifies it — however long the
+  // press was held. (Keying off pointerdown instead would let a long press
+  // through and fire the control twice.) pointerdown is tracked too, for
+  // the rare engine that doesn't deliver the pointerup to the document.
+  let lastRealPointerDownAt = -Infinity;
+  let lastRealPointerUpAt = -Infinity;
+  document.addEventListener('pointerdown', (e) => {
+    if (e.isTrusted) lastRealPointerDownAt = performance.now();
+  }, { capture: true, passive: true });
+  document.addEventListener('pointerup', (e) => {
+    if (e.isTrusted) lastRealPointerUpAt = performance.now();
+  }, { capture: true, passive: true });
+  const A11Y_CONTROL = 'button, [role="switch"], [role="button"]';
+  function bridgeActivation(el) {
+    if (!el || el.disabled || el.closest('#tutorialCard')) return;
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, composed: true }));
+  }
+  document.addEventListener('click', (e) => {
+    const t = performance.now();
+    if (t - lastRealPointerUpAt < 600 || t - lastRealPointerDownAt < 800) return; // pointer already handled it
+    const el = e.target && e.target.closest ? e.target.closest(A11Y_CONTROL) : null;
+    if (!el) return;
+    bridgeActivation(el);
+  }, { capture: true });
+  // Non-<button> controls (the settings switches, the leaderboard retry
+  // link) don't turn Enter/Space into a click by themselves. Space is
+  // claimed here BEFORE the game's own Space handler, which would otherwise
+  // read it as thrust / launch.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const el = e.target;
+    if (!el || el.tagName === 'BUTTON' || !el.matches || !el.matches('[role="switch"], [role="button"]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) bridgeActivation(el);
+  }, { capture: true });
 
   // Thrust sound bookkeeping — mirror of the `thrusting` flag, so we only
   // call start/stop when the boolean actually flips. Setting `thrusting`
@@ -5919,6 +6218,11 @@
         // (see startScreenIsFrontmost). DEAD is deliberately not gated:
         // its one overlay is the results screen, where Space is RETRY.
         if (state === STATE.MENU && !startScreenIsFrontmost()) return;
+        // v0.45.0 — ...but DEAD does need the results screen to actually be
+        // up. gameOver()'s input lock is 500ms and the screen appears at
+        // 700ms, so a press in that gap restarted the run before the player
+        // ever saw their score (and skipped its leaderboard prompt).
+        if (state === STATE.DEAD && !gameOverScreen.classList.contains('active')) return;
         startGame();
         // If the user is still holding the key when PLAY begins, thrust is live.
         keyHeld = true;
@@ -5953,9 +6257,41 @@
   const OVERLAY_FADE_MS = 250;
   let pendingHideTimers = new WeakMap();
 
+  // v0.45.0 — the overlay lock only undoes what it did itself. It used to set
+  // `disabled = !enabled` on every button, so showing an overlay re-enabled
+  // buttons that were disabled ON PURPOSE: the capped ad-reward button
+  // (refreshAdRewardUI runs before showOverlay on every menu return) and the
+  // shop's MAXED / LOCKED / can't-afford buttons. Now hiding marks only the
+  // buttons it actually disabled (`data-ovl-lock`), and showing releases only
+  // those. A button whose own logic disables it while its overlay is hidden
+  // goes through setButtonDisabled(), which drops the mark so the next show
+  // leaves it disabled.
   function setButtonsEnabled(overlayEl, enabled) {
     const buttons = overlayEl.querySelectorAll('button');
-    buttons.forEach(b => { b.disabled = !enabled; });
+    buttons.forEach(b => {
+      if (enabled) {
+        if (b.dataset.ovlLock) { delete b.dataset.ovlLock; b.disabled = false; }
+      } else if (!b.disabled) {
+        b.dataset.ovlLock = '1';
+        b.disabled = true;
+      }
+    });
+  }
+  // For a button's OWN enabled state (as opposed to the overlay lock above).
+  // Disabling wins immediately and is remembered across the next show;
+  // enabling a button that hideOverlay locked is deferred to that overlay's
+  // next show. (A button that was already self-disabled when its overlay
+  // hid carries no lock mark and is enabled immediately — harmless, since a
+  // hidden overlay is pointer-events:none and then display:none.)
+  function setButtonDisabled(btn, disabled) {
+    if (disabled) {
+      delete btn.dataset.ovlLock;
+      btn.disabled = true;
+    } else if (btn.dataset.ovlLock) {
+      // stays disabled until showOverlay releases the lock
+    } else {
+      btn.disabled = false;
+    }
   }
 
   function showOverlay(overlayEl) {
@@ -5984,11 +6320,15 @@
     setButtonsEnabled(overlayEl, false); // disable immediately, not after fade
     overlayEl.classList.add('hidden');
     overlayEl.classList.remove('active');
+    // v0.45.0 — clear an earlier hide's timer first. showOverlay only cancels
+    // the timer currently in the map, so hide → hide → show inside the fade
+    // window orphaned the first one, which then hid a now-visible overlay.
+    if (pendingHideTimers.has(overlayEl)) clearTimeout(pendingHideTimers.get(overlayEl));
     // After the fade completes, apply display:none to completely remove from
     // hit testing. If we're shown again before that, showOverlay cancels it.
     const t = setTimeout(() => {
       overlayEl.classList.add('gone');
-      pendingHideTimers.delete(overlayEl);
+      if (pendingHideTimers.get(overlayEl) === t) pendingHideTimers.delete(overlayEl);
     }, OVERLAY_FADE_MS + 20); // small safety margin past the CSS transition
     pendingHideTimers.set(overlayEl, t);
   }
@@ -6543,7 +6883,7 @@
       // (nothing to buy = nothing to advertise).
       const tileClasses = ['category-tile', affordable ? 'affordable' : ''].filter(Boolean).join(' ');
       html += `
-        <div class="${tileClasses}" data-category="${cat.id}">
+        <div class="${tileClasses}" data-category="${cat.id}" role="button" tabindex="0" aria-label="${cat.name} upgrades, ${owned} of ${max} owned">
           <div class="category-tile-progress${isMaxed ? ' maxed' : ''}">${owned}/${max}</div>
           <div class="${iconClass}"${iconStyle}>${cat.icon}</div>
           <div class="category-tile-name">${cat.name.toUpperCase()}</div>
@@ -7082,23 +7422,33 @@
   // Back button: if inside a category, pops to the category grid.
   // (When on the category grid itself, the back button is hidden so there's
   // nothing to handle — CLOSE is the only option.)
-  shopBackBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    e.preventDefault();
+  // v0.46.0 — both actions are named functions so the Android back button
+  // (handleBackPress) runs the same code instead of a pasted copy that can
+  // drift. Back from inside a category now steps up to the category grid,
+  // like the on-screen ◀ does; it used to close the whole shop.
+  function shopStepBack() {
     Audio.play.uiBack();
     currentShopCategory = null;
     renderUpgradesTab(); // v0.39.0 — tree or grid depending on the flag
-  });
-
-  shopCloseBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    e.preventDefault();
+  }
+  function closeShop() {
     Audio.play.uiBack();
     currentShopCategory = null;
     hideOverlay(shopScreen);
     showOverlay(startScreen);
     refreshWalletUI();
     refreshScoreboardUI(); // v0.23.0 — Star meter reflects ✦ spent in the shop
+  }
+  shopBackBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    shopStepBack();
+  });
+
+  shopCloseBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    closeShop();
   });
 
   // ======================================================================
@@ -7120,10 +7470,24 @@
   // tier the player last selected on the menu so it feels continuous.
   let lbCurrentTier = currentDifficultyId;
 
+  // v0.45.0 — every leaderboard request gives up after 8s. With no timeout a
+  // stalled connection (one bar of signal, a captive portal) left
+  // "Loading…" / "Submitting…" up until the browser's own network timeout,
+  // which can be minutes. An abort rejects like any other network failure,
+  // so it lands in the existing fail-soft paths (retry link, "Couldn't
+  // reach leaderboard") with nothing else changed. Feature-detected: older
+  // WebViews without AbortSignal.timeout just keep the old behaviour.
+  const LB_TIMEOUT_MS = 8000;
+  function lbSignal() {
+    return (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function')
+      ? AbortSignal.timeout(LB_TIMEOUT_MS) : undefined;
+  }
+
   // GET the board for a tier. Returns entries array, or throws on failure.
   async function fetchLeaderboard(tier) {
     const res = await fetch(`${LEADERBOARD_API}?tier=${encodeURIComponent(tier)}`, {
       method: 'GET', headers: { 'accept': 'application/json' },
+      signal: lbSignal(), // v0.45.0
     });
     if (!res.ok) throw new Error('fetch failed: ' + res.status);
     const data = await res.json();
@@ -7140,6 +7504,7 @@
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ tier, name, score, asteroids }),
+        signal: lbSignal(), // v0.45.0
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) return data && data.error ? { error: data.error } : null;
@@ -7185,21 +7550,29 @@
 
   // Fetch + render the current tier's rows (with loading / error / empty
   // states). Highlights the player's own rows by name.
+  // v0.45.0 — generation token, same idea as countdownGen. Tapping tier
+  // chips quickly put several requests in flight and whichever resolved
+  // LAST won, so a slow response for the previous tier could overwrite the
+  // rows under the newly selected chip. Only the newest request may render.
+  let lbLoadGen = 0;
   async function loadLbList() {
+    const gen = ++lbLoadGen;
     lbListEl.innerHTML = '<div class="lb-status">Loading…</div>';
     let entries;
     try {
       entries = await fetchLeaderboard(lbCurrentTier);
     } catch (_) {
+      if (gen !== lbLoadGen) return; // superseded — a newer load owns the list
       lbListEl.innerHTML =
         '<div class="lb-status">Couldn\'t load the leaderboard.<br>' +
-        '<span class="lb-retry" id="lbRetry">Tap to retry</span></div>';
+        '<span class="lb-retry" id="lbRetry" role="button" tabindex="0">Tap to retry</span></div>';
       const retry = document.getElementById('lbRetry');
       if (retry) retry.addEventListener('pointerdown', (e) => {
         e.stopPropagation(); e.preventDefault(); loadLbList();
       });
       return;
     }
+    if (gen !== lbLoadGen) return; // v0.45.0 — superseded by a newer load
     if (!entries.length) {
       lbListEl.innerHTML = '<div class="lb-status">No scores yet — be the first! 🚀</div>';
       return;
@@ -7249,7 +7622,23 @@
   // Called from gameOver() when a run improves on your best SUBMITTED score
   // for the tier (v0.25.2). If a name is set, submits silently and shows the
   // earned rank; if not, shows an inline name field so you can join the board.
+  // v0.45.0 — the submission result line belongs to one run. A slow POST
+  // from the previous run could otherwise land after RETRY and write its
+  // rank onto the next run's results screen. Bumped on every game over that
+  // reaches this function (i.e. a run that beats the best submitted score);
+  // on other runs #lbResult is hidden, so a late write there is invisible
+  // until the next eligible run resets it. Every .then checks it.
+  let lbResultGen = 0;
+  // v0.45.0 — a real acceptance carries a `rank` key (null = submitted but
+  // outside the Top 100). Anything else the server sent back is a refusal.
+  // Both callers used to treat every non-'bad name' error object as success:
+  // an 'implausible score' 422 showed "Score submitted" AND called
+  // markSubmitted(), which then blocked resubmitting that score for good.
+  function lbSubmissionAccepted(result) {
+    return !!result && !result.error && Object.prototype.hasOwnProperty.call(result, 'rank');
+  }
   function handleLeaderboardOnGameOver(tier, score, asteroids) {
+    const gen = ++lbResultGen;
     lbResultRankEl.style.display = 'none';
     lbResultEntryEl.style.display = 'none';
     lbNameMsg.style.display = 'none';
@@ -7268,6 +7657,13 @@
       lbResultRankEl.style.display = '';
       lbResultRankEl.textContent = '🏆 Submitting…';
       submitScore(tier, playerName, score, asteroids).then(result => {
+        // v0.45.0 — a late result still records its own acceptance (that
+        // score DID go up; forgetting it would resubmit a duplicate row),
+        // but only the current run may write to the results screen.
+        if (gen !== lbResultGen) {
+          if (lbSubmissionAccepted(result)) markSubmitted(tier, score);
+          return;
+        }
         // v0.24.0 — a stored name can still bounce off the server filter
         // (e.g. saved before the rules tightened). Reopen the entry row so
         // the player can pick a compliant name without losing the run.
@@ -7277,6 +7673,7 @@
           return;
         }
         if (!result) { lbResultRankEl.textContent = '🏆 Couldn\'t reach leaderboard'; return; }
+        if (!lbSubmissionAccepted(result)) { lbResultRankEl.textContent = '🏆 Score not accepted'; return; } // v0.45.0
         markSubmitted(tier, score); // v0.25.2 — only re-submit on improvement
         lbResultRankEl.textContent = (result.rank != null)
           ? `🏆 Rank #${result.rank} on ${DIFFICULTIES[tier].name}!`
@@ -7334,7 +7731,13 @@
     // Drop focus + dismiss the on-screen keyboard so the result text is
     // immediately visible instead of hidden behind the keyboard.
     lbNameInput.blur();
+    const gen = lbResultGen; // v0.45.0 — see handleLeaderboardOnGameOver
     submitScore(tier, name, score, asteroids).then(result => {
+      if (gen !== lbResultGen) {
+        // Late result: keep its bookkeeping, skip the UI (see above).
+        if (lbSubmissionAccepted(result)) { savePlayerName(name); markSubmitted(tier, score); }
+        return;
+      }
       if (result && result.error === 'bad name') {
         // Server filter rejected it — reopen entry, don't save the name.
         lbResultRankEl.style.display = 'none';
@@ -7342,6 +7745,9 @@
         return;
       }
       if (!result) { lbResultRankEl.textContent = '🏆 Couldn\'t reach leaderboard'; return; }
+      // v0.45.0 — refused for a reason other than the name: don't save the
+      // name (it was never accepted) or mark the score as submitted.
+      if (!lbSubmissionAccepted(result)) { lbResultRankEl.textContent = '🏆 Score not accepted'; return; }
       savePlayerName(name); // only persist a name the server accepted
       markSubmitted(tier, score); // v0.25.2 — only re-submit on improvement
       lbResultRankEl.textContent = (result.rank != null)
@@ -7451,7 +7857,9 @@
     hideOverlay(startScreen);
     hideOverlay(gameOverScreen);
     // Hide the unlock toast in case it was still showing from the last run
-    unlockToast.classList.remove('show');
+    // v0.46.0 — and cancel any celebration still queued from the results
+    // screen, so it can't land over READY or the countdown.
+    cancelCelebrations();
     // Show the in-game mute icon — always accessible during play
     muteToggle.classList.remove('hidden');
     refreshMuteIcon();
@@ -7484,11 +7892,14 @@
     if (!AD_REWARDS_AVAILABLE) { adRewardBtn.style.display = 'none'; return; }
     adRewardBtn.style.display = '';
     const left = coinDoublerGrantsLeft();
+    const room = coinDoublerHasRoom(); // v0.46.0
     if (coinDoublerRuns > 0) {
       adRewardMain.textContent = `${COIN_DOUBLER_MULT}× COINS ACTIVE`;
       adRewardSub.textContent =
         `${coinDoublerRuns} run${coinDoublerRuns === 1 ? '' : 's'} left` +
-        (left > 0 ? ` · tap to add ${COIN_DOUBLER_RUNS} more` : ' · daily limit reached');
+        (left <= 0 ? ' · daily limit reached'
+          : !room ? ' · use some before adding more'
+          : ` · tap to add ${COIN_DOUBLER_RUNS} more`);
     } else if (left > 0) {
       adRewardMain.textContent = `▶ WATCH AD · ${COIN_DOUBLER_MULT}× COINS`;
       adRewardSub.textContent = `${COIN_DOUBLER_RUNS} runs · banked coins only, not score`;
@@ -7496,7 +7907,9 @@
       adRewardMain.textContent = 'DAILY LIMIT REACHED';
       adRewardSub.textContent = `Resets tomorrow · ${COIN_DOUBLER_MAX_DAILY} per day`;
     }
-    adRewardBtn.disabled = left <= 0;
+    // v0.45.0 — via setButtonDisabled so showOverlay can't undo the cap.
+    // v0.46.0 — also disabled while a grant wouldn't fit (see grantCoinDoubler).
+    setButtonDisabled(adRewardBtn, left <= 0 || !room);
   }
 
   // Play the stand-in ad. Resolves true only if it ran to completion —
@@ -7543,7 +7956,24 @@
     tutorialQueue = [...TUTORIAL_QUEUE];
     tutorialNextSpawnPair = TUTORIAL_FIRST_SPAWN_PAIR;
     tutorialOutroPair = null;
+    tutorialIntroPending = true; // v0.46.0 — see scheduleTutorialIntro()
     startGame();               // READY → tap → countdown → PLAY, as normal
+  }
+
+  // v0.46.0 — the controls card is owed until it has actually been SHOWN.
+  // It used to be a one-shot 260ms timer after GO that checked for PLAY and
+  // otherwise gave up, so a pause in that window (Android back, or an
+  // app-switch auto-pause) dropped the one card aimed at a first-time
+  // player for the rest of the tutorial. Now the resume path asks again.
+  let tutorialIntroPending = false;
+  function scheduleTutorialIntro() {
+    if (!tutorialActive || !tutorialIntroPending) return;
+    setTimeout(() => {
+      if (state === STATE.PLAY && tutorialActive && tutorialIntroPending) {
+        tutorialIntroPending = false;
+        showTutorialCard('intro');
+      }
+    }, 260);
   }
 
   // Put the difficulty back and clear tutorial state. Safe to call twice.
@@ -7552,6 +7982,7 @@
     tutorialActive = false;
     tutorialQueue = [];
     tutorialOutroPair = null;
+    tutorialIntroPending = false; // v0.46.0
     tutorialCardKey = null;
     tutorialCardEl.classList.remove('active');
     if (tutorialPrevDifficulty && DIFFICULTIES[tutorialPrevDifficulty]) {
@@ -7926,7 +8357,8 @@
     if (isShown(target)) {
       // v0.42.0 — coordinate-space fix. getBoundingClientRect() is in
       // VIEWPORT coordinates, but the ring is absolutely positioned inside
-      // #wrap, which is `min(100vw,480px) x min(100vh,800px)` and therefore
+      // #wrap, which is at most 480x800 (v0.45.0: sized from the safe-area
+      // padded body, no longer from 100vw/100vh) and therefore
       // letterboxed on most phones — it does not start at 0,0. Positioning
       // viewport values inside that box offset the ring by #wrap's own
       // origin, which is why the highlight sat low and to one side on a real
@@ -8041,14 +8473,16 @@
       // v0.36.0 — tutorial opens with the controls card. Deferred one beat
       // so the launch burst is visible behind it rather than being hidden
       // by a card that appeared on the same frame.
-      if (tutorialActive) {
-        setTimeout(() => { if (state === STATE.PLAY && tutorialActive) showTutorialCard('intro'); }, 260);
-      }
+      // v0.46.0 — via scheduleTutorialIntro(), which resumeGame() retries.
+      scheduleTutorialIntro();
     });
   }
 
   // Go back to main menu (from game over via QUIT button)
   function goToMenu() {
+    // v0.46.0 — this tab lost the save to another tab mid-run (see the
+    // 'storage' listener); the menu is the safe point to pick up fresh data.
+    if (saveOwnershipLost) { location.reload(); return; }
     state = STATE.MENU;
     clearThrustHolds(); // v0.43.0 — was `thrusting = false`
     // v0.34.0 — defence in depth. abandonRunToMenu() already clears this via
@@ -8061,10 +8495,19 @@
     // leave 'tutorial' as the active tier. No-op outside the tutorial.
     endTutorialMode();
     refreshAdRewardUI();   // v0.38.0 — runs-left count changes after a run
+    // v0.45.0 — every return to the menu shows the real balance. The
+    // tutorial banks its 500-coin reward and comes straight here; nothing on
+    // that path refreshed the wallet, so the menu kept showing the old
+    // balance right as the upgrade coach asked the player to spend it. Cheap
+    // and idempotent, so it belongs on the chokepoint, not each caller.
+    refreshWalletUI();
     hideOverlay(gameOverScreen);
     showOverlay(startScreen);
     // Hide the unlock toast if it's still visible from a Master unlock
     unlockToast.classList.remove('show');
+    // v0.46.0 — an NG+ reveal cancelled by a quick RETRY is still owed;
+    // the menu is where the Master shop it announces lives anyway.
+    if (ngPlusUnlocked()) scheduleNgPlusReveal(900);
     // Hide the in-game mute icon — gear button in menu handles audio now
     muteToggle.classList.add('hidden');
     // Hide both HUDs so the menu looks clean
@@ -8134,6 +8577,7 @@
     runCountdown(() => {
       resuming = false;
       state = STATE.PLAY;
+      scheduleTutorialIntro(); // v0.46.0 — no-op unless the intro is still owed
     });
   }
   // Quit out of a paused (or mid-countdown) run back to the menu.
@@ -8201,9 +8645,31 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (state === STATE.PLAY) pauseGame();
+      // v0.45.0 — the two countdowns pause too. The 3-2-1 is a plain
+      // setTimeout chain; background timers are throttled but still fire,
+      // so hiding the app mid-countdown let it reach GO behind the launcher
+      // and the player came back to a live run already in progress, with no
+      // pause screen in between.
+      //   - launch countdown → back to READY: nothing before GO has touched
+      //     the run (beginCountdown applies the launch burst in its
+      //     onComplete), so the player simply taps to start again.
+      //   - resume countdown (PAUSED + resuming) → back to the pause screen,
+      //     exactly as if RESUME had never been pressed.
+      else if (state === STATE.COUNTDOWN) {
+        cancelCountdown();
+        clearThrustHolds();
+        state = STATE.READY;
+        readyPromptEl.classList.add('active');
+      } else if (state === STATE.PAUSED && resuming) {
+        cancelCountdown();
+        clearThrustHolds();
+        resuming = false;
+        showOverlay(pauseScreen);
+      }
       Audio.suspendAll();
     } else {
-      Audio.wake();
+      // v0.46.0 — not a gesture: wake() only resumes what suspendAll() parked.
+      Audio.wake(false);
     }
   });
 
@@ -8219,12 +8685,16 @@
   // eagerStart resume() was only half of it). A genuine bfcache restore
   // (persisted === true) is a real return-to-app and does need the wake.
   window.addEventListener('pageshow', (e) => {
-    if (e.persisted && !document.hidden) Audio.wake();
+    if (e.persisted && !document.hidden) Audio.wake(false); // v0.46.0 — not a gesture
   });
 
   // Esc mirrors the Android back button for desktop players.
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    // v0.45.0 — ignore OS key-repeat. Holding Esc paused on the first
+    // keydown and the first auto-repeat (~500ms later) hit the PAUSED branch
+    // and resumed straight away.
+    if (e.repeat) return;
     if (state === STATE.PLAY) pauseGame();
     else if (state === STATE.PAUSED && !resuming) resumeGame();
     // v0.34.0 — pre-run states now bail to the menu, matching what
@@ -8255,7 +8725,15 @@
   function showBackExitHint() {
     backExitHint.classList.add('show');
     clearTimeout(backHintTimer);
-    backHintTimer = setTimeout(() => backExitHint.classList.remove('show'), 2000);
+    // v0.45.0 — the exit window now closes with the hint. It used to only
+    // hide the text: the trap stayed unarmed until something else re-armed
+    // it (opening an overlay or starting a run), so after one back press at
+    // the menu ANY later back press — minutes later, long after the hint
+    // was gone — exited the app with no warning. Re-arming is idempotent.
+    backHintTimer = setTimeout(() => {
+      backExitHint.classList.remove('show');
+      armBackTrap();
+    }, 2000);
   }
   // Routes one back press. Returns true if consumed (re-arm), false to
   // leave the trap unarmed so the next press exits the app.
@@ -8267,12 +8745,11 @@
       return true;
     }
     if (shopScreen.classList.contains('active')) {
-      Audio.play.uiBack();
-      currentShopCategory = null;
-      hideOverlay(shopScreen);
-      showOverlay(startScreen);
-      refreshWalletUI();
-      refreshScoreboardUI();
+      // v0.46.0 — mirror the on-screen controls exactly: if the ◀ is
+      // showing (inside a category), back steps up one level; otherwise
+      // it closes the shop.
+      if (shopBackBtn.classList.contains('visible')) shopStepBack();
+      else closeShop();
       return true;
     }
     if (leaderboardScreen.classList.contains('active')) {
@@ -8425,7 +8902,11 @@
     // `score` has already been finalised above and is not referenced here,
     // so the doubler cannot reach the leaderboard by construction. Multiply
     // the wallet credit, never the pickup value.
-    const bankMult = coinBankMultiplier();
+    // v0.46.0 — an empty run neither doubles nor spends a charge. Each charge
+    // cost the player an ad; burning one on a 0-coin crash (or an END RUN
+    // after one pair) is the case v0.43.0's nothingAtStake guard was written
+    // to avoid, and it showed "+0 banked (2× — N runs left)".
+    const bankMult = coinsThisRun > 0 ? coinBankMultiplier() : 1;
     const bankedThisRun = coinsThisRun * bankMult;
     bankedCoins += bankedThisRun;
     saveBankedCoins();
@@ -8526,24 +9007,19 @@
       }
       // Master unlock celebration: big toast that fades in, holds, fades out.
       // Timing: land well after game-over overlay is visible.
+      // v0.46.0 — scheduleCelebration: cancelled if a new run starts first.
       if (justUnlockedMaster) {
-        setTimeout(() => {
+        scheduleCelebration(() => {
           unlockToast.classList.add('show');
           if (navigator.vibrate) navigator.vibrate([40, 60, 40, 60, 80]);
         }, 500);
-        setTimeout(() => unlockToast.classList.remove('show'), 3200);
+        scheduleCelebration(() => unlockToast.classList.remove('show'), 3200);
       }
       // v0.23.0 — NG+ reveal toast. If a Master-unlock toast is ALSO firing
       // this run (rare), stagger the reveal to land after it clears so they
       // don't overlap at the same screen position.
       if (justRevealedNgPlus) {
-        const revealDelay = justUnlockedMaster ? 3600 : 500;
-        setTimeout(() => {
-          ngplusToast.classList.add('show');
-          markNgPlusRevealSeen();
-          if (navigator.vibrate) navigator.vibrate([30, 50, 30, 50, 30, 50, 90]);
-        }, revealDelay);
-        setTimeout(() => ngplusToast.classList.remove('show'), revealDelay + 2900);
+        scheduleNgPlusReveal(justUnlockedMaster ? 3600 : 500);
       }
     // v0.43.0 — an ended run has no death animation to sit through; a short
     // beat just lets the pause screen finish fading before results arrive.
@@ -9202,7 +9678,13 @@
     // Hold-to-thrust — rocket physics run on raw dt, unscaled by Hyperfocus
     if (state === STATE.PLAY && thrusting) {
       rocket.vy += thrust * dt;
-      if (Math.random() < 0.65) {
+      // v0.46.0 — emission chance scales with dt (1.0 = one 60Hz frame).
+      // It was a flat per-FRAME probability while particle life is
+      // decremented per unit of time, so a 120Hz phone spawned — and kept
+      // alive at once — twice the exhaust of a 60Hz one. Same for the Nova
+      // homing trail and magnet sparkle below (those use sdt, the world
+      // clock their particles age on).
+      if (Math.random() < 0.65 * dt) {
         addParticles(rocket.x - 14, rocket.y + 4, {
           // v0.25.0 — thrust exhaust tints to the active skin
           n: 2, color: getSkinPalette().exhaust, speed: 1.8, life: 18, vx: -2.5,
@@ -9344,7 +9826,7 @@
             c.x += (dx / d) * pullSpeed * sdt;
             c.y += (dy / d) * pullSpeed * sdt;
             // Cyan trail so the player sees the homing visual
-            if (Math.random() < 0.5) {
+            if (Math.random() < 0.5 * sdt) { // v0.46.0 — per time, not per frame
               addParticles(c.x, c.y, {
                 n: 1, color: '#6af0ff', speed: 0.3, life: 14, size: 1.3,
               });
@@ -9369,7 +9851,7 @@
           c.x += (dx / d) * pull * 6;
           c.y += (dy / d) * pull * 6;
           // Tiny sparkle trail so the pull is visible
-          if (Math.random() < 0.3) {
+          if (Math.random() < 0.3 * sdt) { // v0.46.0 — per time, not per frame
             addParticles(c.x, c.y, {
               n: 1, color: '#ff79c6', speed: 0.4, life: 12, size: 1.2,
             });
@@ -9458,11 +9940,16 @@
           kind: doubleTime > 0 ? 'gold' : c.kind,
           life: 45, maxLife: 45,
         });
-        // Particle burst — scales with tier (bronze < silver < gold)
-        const burstColor = c.kind === 'gold'   ? '#ffd86b'
+        // Particle burst — scales with tier (bronze < silver < gold < platinum)
+        // v0.45.0 — platinum had no arm here, so the rarest coin fell through
+        // to the bronze burst and the weakest haptic; only its chime was
+        // special-cased. Its colour matches the coin's blue-white face.
+        const burstColor = c.kind === 'platinum' ? '#eaf4ff'
+                        : c.kind === 'gold'   ? '#ffd86b'
                         : c.kind === 'silver' ? '#d4dbe2'
                         : '#d8a664';
-        const burstCount = c.kind === 'gold'   ? 18
+        const burstCount = c.kind === 'platinum' ? 24
+                        : c.kind === 'gold'   ? 18
                         : c.kind === 'silver' ? 14
                         : 10;
         addParticles(c.x, c.y, {
@@ -9470,7 +9957,8 @@
           color: burstColor, speed: 2.5, life: 28, size: 2,
         });
         if (navigator.vibrate) {
-          const ms = c.kind === 'gold' ? 18 : c.kind === 'silver' ? 12 : 8;
+          const ms = c.kind === 'platinum' ? 26
+                   : c.kind === 'gold' ? 18 : c.kind === 'silver' ? 12 : 8;
           navigator.vibrate(ms);
         }
         if (c.kind === 'platinum') Audio.play.coinPlatinum(); // v0.31.0
@@ -9563,7 +10051,12 @@
           && !attemptPhoenixSave(true)) gameOver();
       // Land rather than sink — kill downward velocity so the rocket sits on
       // the floor instead of grinding into it.
-      if (tutorialActive && rocket.vy > 0) rocket.vy = 0;
+      // v0.45.0 — the Phoenix floor grace needs the same landing. Without it
+      // vy kept accumulating to the 11px/frame terminal velocity while the
+      // rocket sat on the floor, and thrust had to cancel all of that before
+      // it could lift off: measured, the 900ms window was worth ~550ms, and a
+      // press at 600ms+ never got off the floor at all.
+      if ((tutorialActive || phoenixFloorGraceMs > 0) && rocket.vy > 0) rocket.vy = 0;
     }
 
     // === Powerup pickups ===
@@ -9610,7 +10103,13 @@
           } else {
             focusTime = baseDur;
           }
-          focusTimeMax = Math.max(focusTimeMax, focusTime);
+          // v0.46.0 — was Math.max(focusTimeMax, focusTime), which only ever
+          // ratcheted up within a run. After one big stack (Tempo T1+), every
+          // later activation was measured against that stale peak: the bar
+          // opened part-drained and the activation sweep never played
+          // (sweepProgress came out > 1). Each pickup now IS the new peak,
+          // which is what the comment above always described.
+          focusTimeMax = focusTime;
           popups.push({
             x: p.x, y: p.y, text: 'HYPERFOCUS',
             kind: 'slowmo', life: 50, maxLife: 50,
@@ -9818,14 +10317,24 @@
     ctx.fillStyle = '#05060f';
     ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
 
-    const g = ctx.createRadialGradient(BASE_W * 0.3, BASE_H * 0.3, 20, BASE_W * 0.3, BASE_H * 0.3, 400);
-    g.addColorStop(0, 'rgba(90, 40, 140, 0.35)');
-    g.addColorStop(1, 'rgba(90, 40, 140, 0)');
-    ctx.fillStyle = g;
+    // v0.46.0 — the nebula's parameters never change, so build the gradient
+    // once instead of allocating a new one every frame (gradients are in
+    // user space, so the resize() transform doesn't invalidate it).
+    if (!nebulaGradient) {
+      nebulaGradient = ctx.createRadialGradient(BASE_W * 0.3, BASE_H * 0.3, 20, BASE_W * 0.3, BASE_H * 0.3, 400);
+      nebulaGradient.addColorStop(0, 'rgba(90, 40, 140, 0.35)');
+      nebulaGradient.addColorStop(1, 'rgba(90, 40, 140, 0)');
+    }
+    ctx.fillStyle = nebulaGradient;
     ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
 
-    drawPlanets(dt);
-    drawStars(dt);
+    // v0.46.0 — the backdrop holds still while the world is frozen. PAUSED
+    // and TUTORIAL_INFO skip all logic so the scene "renders exactly as it
+    // froze", but the stars and planets scroll inside their draw functions,
+    // so they kept drifting behind the pause scrim and the lesson cards.
+    const bgDt = (state === STATE.PAUSED || state === STATE.TUTORIAL_INFO) ? 0 : dt;
+    drawPlanets(bgDt);
+    drawStars(bgDt);
     // Hyperfocus: draw cyan halos around asteroids and coins BEFORE their
     // bodies render, so the silhouette glow reads as "these are the objects
     // to track." Gentle pulse keeps it feeling alive without distracting.
@@ -9928,8 +10437,29 @@
     ctx.restore();
   }
 
+  let nebulaGradient = null; // v0.46.0 — built once on first render()
   let lastT = 0;
+  // v0.46.0 — requestAnimationFrame(loop) used to be the LAST statement, so
+  // a single exception anywhere in update()/render() stopped the loop for
+  // good: a frozen game with no way to recover, and in the TWA no console
+  // to show why. The re-queue now lives in a `finally`. Errors are logged
+  // once (not 60×/s) and the first one is kept in `lastLoopError` so the
+  // SEND FEEDBACK draft can carry it.
+  let loopErrorLogged = false; // (lastLoopError is declared with the feedback link)
   function loop(t) {
+    try {
+      loopBody(t);
+    } catch (e) {
+      if (!loopErrorLogged) {
+        loopErrorLogged = true;
+        lastLoopError = String((e && e.stack) || e).slice(0, 400);
+        console.error('Rocket Rush loop error:', e);
+      }
+    } finally {
+      requestAnimationFrame(loop);
+    }
+  }
+  function loopBody(t) {
     if (!lastT) lastT = t;
     let dt = (t - lastT) / (1000 / 60);
     lastT = t;
@@ -9951,19 +10481,14 @@
     else {
       rocket.y = BASE_H / 2 + Math.sin(t / 400) * 12;
       rocket.rot = Math.sin(t / 400) * 0.12;
-      for (const s of stars) {
-        s.x -= SCROLL * 0.3 * s.z * dt;
-        if (s.x < -2) {
-          s.x = BASE_W + 2;
-          s.y = Math.random() * BASE_H;
-        }
-      }
+      // v0.46.0 — the star scroll that lived here was removed: drawStars()
+      // already scrolls every frame from render(), so on the menu, READY
+      // and the countdown the stars moved twice per frame — 2× their PLAY
+      // speed, visibly halving the moment a run began.
     }
 
     render(dt);
     renderPowerupBadges();
-
-    requestAnimationFrame(loop);
   }
 
   // Init
@@ -9995,21 +10520,49 @@
   // which makes it possible to grind a session's worth of upgrades and lose
   // them all on the next launch without ever being told why. One honest
   // line on the menu, in place of the control hint, costs nothing.
-  if (!storagePersists) {
+  function showStorageWarning() {
     const hintEl = document.getElementById('startHint');
     if (hintEl) {
       hintEl.textContent = "⚠ Storage is blocked — progress won't be saved";
       hintEl.classList.add('hint-warn');
     }
   }
+  if (!storagePersists) showStorageWarning();
+  onStorageWriteFailed = showStorageWarning; // v0.46.0 — mid-session failures too
+
+  // v0.46.0 — another tab of the game wrote to the save (the 'storage' event
+  // only ever fires for OTHER tabs' writes). This tab's in-memory copy is
+  // now stale, so it stops writing (saveOwnershipLost, see the shim) and:
+  //   - on the menu, just reloads. Every purchase is saved the moment it is
+  //     made, so there is nothing in flight to lose, and a background tab
+  //     reloading is invisible — it is simply fresh when you come back.
+  //   - anywhere else (mid-run, results, a lesson), shows a banner and
+  //     reloads at the next return to the menu. A run in a stale tab can't
+  //     be banked safely, and the banner says so rather than pretending.
+  // Mostly a desktop-web concern: the Play Store app runs a single window.
+  let tabConflictBanner = null;
+  function showTabConflictBanner() {
+    if (tabConflictBanner) return;
+    tabConflictBanner = document.createElement('button');
+    tabConflictBanner.type = 'button';
+    tabConflictBanner.className = 'tab-conflict-banner';
+    tabConflictBanner.textContent = '⚠ Rocket Rush is open in another tab — progress here won\'t be saved. Tap to reload.';
+    tabConflictBanner.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault(); location.reload();
+    });
+    tabConflictBanner.addEventListener('click', () => location.reload());
+    document.getElementById('wrap').appendChild(tabConflictBanner);
+  }
+  window.addEventListener('storage', (e) => {
+    // key === null means the other tab cleared storage entirely.
+    if (e.key !== null && !String(e.key).startsWith('rocketRush')) return;
+    saveOwnershipLost = true;
+    if (state === STATE.MENU) { location.reload(); return; }
+    showTabConflictBanner();
+  });
   if (revealOnLoad) {
     // Land the toast a beat after the menu paints so it reads clearly.
-    setTimeout(() => {
-      ngplusToast.classList.add('show');
-      markNgPlusRevealSeen();
-      if (navigator.vibrate) navigator.vibrate([30, 50, 30, 50, 30, 50, 90]);
-    }, 900);
-    setTimeout(() => ngplusToast.classList.remove('show'), 4000);
+    scheduleNgPlusReveal(900); // v0.46.0 — shared, cancellable path
   }
   // v0.15.0 — sync the reduced-motion body class from persisted/default
   // accessibility settings so CSS overrides (strobe disable, toast

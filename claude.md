@@ -1,7 +1,7 @@
 # Rocket Rush
 
 Flappy-style web game: dodge asteroid pairs, collect coins, grab powerups.
-Mobile-first, PWA-enabled. Currently at v0.44.0.
+Mobile-first, PWA-enabled. Currently at v0.46.0.
 Shipping on Google Play as a TWA (`com.astralgamer.rocketrush`) — in closed testing.
 
 Architecture note (v0.24.0): no longer purely single-file — the global
@@ -65,7 +65,7 @@ Inside `index.html`:
 | `rocketRushStars` | Integer Stars (note: NOT `rocketRushBankedStars` — this table said so until v0.35.0 and it was wrong) |
 | `rocketRushLifetimeCoins` | Monotonic total |
 | `rocketRushDifficulty` | Selected tier id |
-| `rocketRushAudioSettings` | Music/SFX flags |
+| `rocketRushAudio` | Music/SFX flags (this table said `rocketRushAudioSettings` until v0.45.0 — wrong) |
 | `rocketRushAccessibility` | Reduce Motion flag |
 | `rocketRushShopMaxedSeen` | One-shot celebration flag |
 | `rocketRushUpgradeAffordableSeen` | Per-upgrade NEW! badge state |
@@ -77,9 +77,9 @@ Inside `index.html`:
 | `rocketRushMasterUpgrades.master_assist` | v0.35.0 — Master Assist tier 0-3 (integer, unlike the sibling capstone booleans) |
 | `rocketRushTutorialRewarded` | v0.36.0 — one-shot flag; tutorial completion bonus pays once ever |
 | `rocketRushCoinDoubler` | v0.38.0 — `{runs, day, grants}` for the dormant rewarded-ad coin doubler |
-| `rocketRushSkillTreeGrandfathered` | v0.39.0 — lines exempt from tree edges (written only once the tree is live) |
+| `rocketRushSkillTreeGrandfatheredLive` | v0.46.0 — lines exempt from tree edges; written only when `SKILL_TREE_ENABLED` is true (renamed from `rocketRushSkillTreeGrandfathered`, which playtest loads used to write and is now deleted on sight) |
 
-## Recent history (v0.18.0 → v0.44.0)
+## Recent history (v0.18.0 → v0.46.0)
 
 1. **v0.18.0**: Rebuilt "Deflection Field" (repulsion) into "Guidance System" (gap centering).
 2. **v0.19.0**: Added velocity damping to fix oscillation.
@@ -793,6 +793,137 @@ Inside `index.html`:
       which is the one step a desktop engine can't show.
     - Companion doc: `play-store-production-application.md` — draft answers
       for the third application, plus the pre-apply checklist.
+34. **v0.45.0**: **Bug batch from the full-codebase review** (10 reviewers,
+    every finding then adversarially re-checked; no high-severity bugs).
+    - **Safe-area layout**: the inset padding sat on `html, body` together,
+      so with border-box it was subtracted twice, and `#wrap` was sized from
+      `100vw/100vh`, which ignores padding. On a phone with insets the game
+      box overflowed the bottom of the screen. Padding is now on `body`
+      only and `#wrap` is `min(100%, 480px) x min(100%, 800px)`.
+    - **Phoenix floor grace actually lasts 900ms.** vy kept building to
+      terminal (11) while the rocket rested on the floor, and thrust had to
+      cancel all of it first — measured, the window was worth ~550ms and a
+      press at 600ms+ never lifted off. The floor block now zeroes downward
+      vy during the grace window, as it already did for the tutorial.
+    - **Countdowns pause on background.** Auto-pause only fired from PLAY,
+      so hiding the app mid 3-2-1 let the (throttled, not stopped) timer
+      chain reach GO behind the launcher. Launch countdown → back to READY;
+      resume countdown → back to the pause screen.
+    - **The overlay lock no longer re-enables buttons disabled on purpose.**
+      `setButtonsEnabled(true)` set `disabled = false` on every button,
+      undoing the capped ad button and shop MAXED/LOCKED/can't-afford
+      states. Hiding now marks only buttons it disabled itself
+      (`data-ovl-lock`) and showing releases only those. A button's own
+      logic must use `setButtonDisabled()` — **rule for new code**: never
+      write `.disabled = false` directly on an overlay button. Companion:
+      `hideOverlay` clears an earlier pending `gone` timer.
+    - **Space/ArrowUp can't restart from DEAD before the results screen is
+      up** (500ms input lock vs 700ms screen delay).
+    - **Every return to the menu refreshes the wallet** (`goToMenu`), so the
+      tutorial's 500-coin reward shows immediately.
+    - Small ones: platinum pickups get their own burst/haptic (fell through
+      to bronze); Esc ignores key-repeat (holding it paused then resumed);
+      the "press back again to exit" window now closes with its hint (it
+      stayed open indefinitely); integer save keys load through
+      `loadSaveInt()` (NaN was sticky, and a NaN ✦ wallet passed every
+      `stars < cost` check); leaderboard requests time out after 8s,
+      rejected submissions say "Score not accepted" instead of "submitted"
+      (and no longer `markSubmitted`), and generation tokens stop a slow
+      response overwriting a newer tier list or a newer run's result line.
+    - **Still open from the review** (all low): three hide/show audio races
+      in `wake()`/`suspendAll()` (one is a non-gesture `resume()` on return
+      before the first tap — possibly part of the two-tap issue), menu
+      starfield double-speed scroll, Hyperfocus bar not resetting between
+      activations, tutorial intro card lost if paused within 260ms of GO,
+      post-game-over toasts firing over the next run, dormant coin-doubler
+      edge cases, two-tab save clobbering, leaderboard Blobs eventual
+      consistency (`consistency: 'strong'`), playtest writing the
+      grandfather snapshot, keyboard/TalkBack activation (pointerdown-only),
+      `loop()` not surviving an exception, 120Hz double particle emission,
+      network-first service worker for navigations. **All fixed in v0.46.0.**
+35. **v0.46.0**: **The remaining low-severity items from the v0.45.0 review.**
+    - **Audio lifecycle tracks intent, not `ctx.state`.** `suspend()` and
+      `resume()` are async and `ctx.state` only changes when they settle,
+      so quick hide/show flicks raced: hide during an in-flight resume
+      played music over the launcher; show during an in-flight suspend left
+      the game silent. Now `wantSuspended` records the latest request and
+      every settle re-checks it. **New rule on top of v0.28.6's**: a
+      non-gesture path (`visibilitychange`, `pageshow`) may only resume a
+      context that `suspendAll()` itself parked (`suspendedByUs`);
+      `ensureAudio()` calls `wake(true)` because it IS a gesture. Before
+      this, returning to the app before the first tap issued exactly the
+      non-gesture `resume()` v0.28.6 banned.
+      **Every gesture issues a fresh `resume()`**, even if one looks
+      pending: Chrome does not always settle a resume promise (one issued
+      before activation parks; one followed by `suspend()` is dropped), and
+      only a new resume made with activation recovers. "Pending" is bounded
+      (`resumeInFlight()`, 1s) and only the newest resume's `.then()` acts
+      (`resumeGen`). The first draft skipped the resume while one was
+      pending and could go silent for the whole session — caught in
+      verification against real Chrome.
+      Music scheduler skips beats already in the past after a stall
+      instead of firing them all at once.
+    - **Two-tap audio — root cause found and fixed (supersedes v0.28.7's
+      "accepted known issue").** On a touchscreen, `pointerdown` and
+      `touchstart` are NOT activation-triggering in Chrome; activation is
+      granted on the release (`pointerup`/`touchend`). The first tap's
+      `resume()` was issued on press, before activation, so it always
+      parked, and nothing issued another until the second tap's press.
+      That's why it never reproduced with a desktop mouse (a mouse
+      pointerdown IS activation-triggering) and why v0.28.x's armchair fixes
+      never landed. Reproduced headless with real CDP touch events.
+      `ensureAudio()` now also runs from capture-phase `pointerup`
+      (non-mouse) and `touchend`. **Needs the on-device confirmation.**
+    - **`loop()` survives exceptions** (re-queue in `finally`); the first
+      error is logged once and added to the SEND FEEDBACK draft.
+    - **Two tabs can't clobber the save.** A `storage` event (only fired
+      for OTHER tabs' writes) sets `saveOwnershipLost`: this tab's writes
+      stay in the shim's in-memory overlay from then on. On the menu it just
+      reloads; mid-run it shows a banner and reloads at the next
+      `goToMenu()` (that run is not banked — a stale tab can't bank
+      safely). The shim also flips `storagePersists` and shows the amber
+      notice if writes start failing mid-session.
+    - **Keyboard / TalkBack activation.** All controls bind `pointerdown`
+      only; Enter and TalkBack's double-tap send a bare `click`. A single
+      document bridge re-dispatches a click that had no real pointer
+      press/release just before it as a `pointerdown` on the control, so
+      every existing handler works unchanged. Excluded: the canvas and the
+      lesson-card scrim, which treat pointerdown as the start of a HELD
+      press. Settings switches got `tabindex` + `aria-labelledby`, and the
+      grid shop's category tiles got `role="button"` + `tabindex` (without
+      them no upgrade was reachable at all). Space on a focused `<button>`
+      still goes to the game's thrust/launch handler (pre-existing); Enter
+      works everywhere.
+    - **Service worker: page loads are network-first** (3s timeout, cached
+      fallback with `ignoreSearch`; a server 5xx also falls back to the
+      cached game), so a deploy shows on the next launch rather than the
+      one after. Takes effect from the launch after v0.46.0
+      installs. Assets stay cache-first.
+    - **Leaderboard Blobs store uses `consistency: 'strong'`** (the POST is
+      a read-modify-write; a stale read dropped entries).
+    - Celebration toasts (Master unlock, NG+ reveal) are cancelled when a
+      run starts; an NG+ reveal that never got shown is re-offered on the
+      menu (`scheduleNgPlusReveal`, idempotent).
+    - Tutorial controls card is owed until shown (`tutorialIntroPending`);
+      `resumeGame()` retries it.
+    - Backdrop freezes in PAUSED/TUTORIAL_INFO and scrolls once per frame
+      everywhere (the menu was 2×). Nebula gradient built once.
+    - `focusTimeMax` resets per Hyperfocus pickup (bar and sweep).
+    - Particle emission chance scales with dt (120Hz phones spawned 2×).
+    - Coin doubler: one ceiling `COIN_DOUBLER_MAX_BANKED` enforced at grant
+      time and on load (the load clamp used to delete charges carried over
+      midnight); an empty run neither doubles nor spends a charge.
+    - Skill-tree grandfather snapshot persisted only by the real
+      `SKILL_TREE_ENABLED` flip, under a new key.
+    - Powerup filters: a type whose switch isn't bought always spawns (the
+      free v0.30.0 window left some saves with types off for 0✦).
+    - Android back inside a shop category steps up one level (shared
+      `shopStepBack()` / `closeShop()` with the on-screen buttons).
+    - **Deliberately not done**: routing Esc through `handleBackPress()`
+      (they intentionally differ in PAUSED), pausing on window `blur` (needs
+      an on-device check of what the notification shade fires), a mid-run
+      checkpoint for when Android kills a paused TWA, and leaderboard rate
+      limiting (the design doc keeps anti-cheat intentionally light).
 
 Guidance tuning knobs in one block, all single-line edits:
 
