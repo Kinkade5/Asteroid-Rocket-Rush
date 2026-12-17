@@ -24,8 +24,8 @@ import { getStore } from '@netlify/blobs';
 const TIERS = ['beginner', 'intermediate', 'expert', 'master'];
 const TOP_N = 100;
 
-// v0.47.0 — the casual board holds runs that were continued with an ad, kept
-// apart so the competitive board stays ad-free. Competitive keeps its original
+// v0.47.0 — the casual board holds runs that used an ad (continued with one,
+// or since v0.47.1 flown with 2x coins — those go to both boards), kept apart so the competitive board stays ad-free. Competitive keeps its original
 // bare-tier keys ("expert"), so no existing entry moves. Returns null for an
 // unknown board: guessing would risk filing a casual run as competitive.
 function boardKey(board, tier) {

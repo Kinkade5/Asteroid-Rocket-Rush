@@ -54,7 +54,14 @@
     position: relative;
     /* v0.45.0 — % of body's content box (viewport minus safe-area insets),
        was 100vw/100vh which overflowed whenever insets were non-zero. */
-    /* v0.47.0 — width also capped at 60% of the height (the 3:5 play field).
+    /* v0.47.0 — width also capped by the height, so the 3:5 play field fits.
+       v0.47.1 — 56%, was 60%. At 60% the field used up the whole height, so
+       wherever that cap applied (every desktop window, and phone browsers
+       whose toolbars shorten the page) there was no room under the floor and
+       the ground was never drawn. 56% leaves ~43 units for it (on pages
+       under ~571px, where the 320px minimum wins, the canvas rule below
+       does that job); taller screens, like the installed app, are limited by their width and don't
+       change. The 448px cap is the same 56% of the 800px maximum height.
        On a window shorter than 3:5 — a 720p laptop — the box used to be too
        wide for its height, which pushed the lethal floor (and the bottom
        ~60 units of the field) below the visible area. The 320px minimum
@@ -63,8 +70,8 @@
        ignores the padding. On tablets and unfolded foldables with safe-area
        insets that mismatch put the floor 20-40 units off screen. The vh
        line is only the fallback for browsers without container units. */
-    width: min(100%, 480px, max(320px, 60vh));
-    width: min(100%, 480px, max(320px, 60cqh));
+    width: min(100%, 448px, max(320px, 56vh));
+    width: min(100%, 448px, max(320px, 56cqh));
     height: min(100%, 800px);
     aspect-ratio: 3/5;
     box-shadow: 0 0 80px rgba(100,150,255,0.15);
@@ -72,7 +79,7 @@
     overflow: hidden;
     background: radial-gradient(ellipse at 50% 30%, #1a1140 0%, #05060f 70%);
   }
-  /* v0.47.0 — FILL SCREEN (Settings). Drops the 480x800 cap so the game box
+  /* v0.47.0 — FILL SCREEN (Settings). Drops the 448x800 cap so the game box
      takes the whole display; big phones (reported on an S24 Ultra) had bars
      above and below it. Only the BOX grows: the play field is still 360x600
      units, so gaps, speeds and scores mean the same on every screen. The
@@ -81,15 +88,21 @@
      below instead of reading as a border. */
   body.fill-screen { background: linear-gradient(#05060f 50%, #0c0914 50%); }
   body.fill-screen #wrap {
-    width: min(100%, max(320px, 60vh));
-    width: min(100%, max(320px, 60cqh));
+    width: min(100%, max(320px, 56vh));
+    width: min(100%, max(320px, 56cqh));
     height: 100%;
     border-radius: 0;
     box-shadow: none;
   }
   canvas {
     display: block;
-    width: 100%;
+    /* v0.47.1 — sized by height on its own as well: on very short pages the
+       menus need #wrap's 320px minimum, but a 320px-wide field is taller
+       than the page and its lethal floor fell off the bottom. Same as 100%
+       everywhere #wrap is already height-limited. */
+    width: min(100%, 56vh);
+    width: min(100%, 56cqh);
+    margin: 0 auto;
     height: 100%;
     /* Critical on mobile: stops the browser from intercepting touches for scroll/zoom/etc */
     touch-action: none;
@@ -567,9 +580,10 @@
     100% { opacity: 0; transform: scale(1.04); }
   }
   .title {
-    /* v0.47.0 — 6.5vh: the game box's width follows the window's height on
-       short windows, so the title must too or it wraps onto two lines. */
-    font-size: min(clamp(32px, 8vw, 52px), 6.5vh);
+    /* v0.47.0 — the vh term: the game box's width follows the window's height on
+       short windows, so the title must too or it wraps onto two lines.
+       (v0.47.1 — 6vh, was 6.5: the box got 60:56 narrower there.) */
+    font-size: min(clamp(32px, 8vw, 52px), 6vh);
     font-weight: 800;
     letter-spacing: 2px;
     background: linear-gradient(180deg, #ffd86b 0%, #ff5a9e 100%);
@@ -651,7 +665,7 @@
     margin-bottom: 4px;
   }
   .stat-value {
-    font-size: clamp(34px, 9vw, 46px);
+    font-size: min(clamp(34px, 9vw, 46px), 6vh); /* v0.47.1 — vh term: follow the box on short windows */
     font-weight: 800;
     color: #fff;
     line-height: 1;
@@ -747,6 +761,9 @@
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
+  /* v0.47.1 — ground too shallow for label + number: number only. */
+  #hud.hud-compact .score-caption { display: none; }
+  #hud.hud-compact .score-value { font-size: 36px; }
   /* Hide both HUDs together when not actively playing */
   #hud.hud-hidden, #roundHud.hud-hidden { opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
   #powerups {
@@ -1175,13 +1192,14 @@
   }
   .shop-tab {
     flex: 1;
-    padding: 8px 10px;
+    padding: 8px 4px;
+    white-space: nowrap; /* v0.47.1 — MASTER ✦ wrapped in a narrow box */
     background: transparent;
     border: none;
     color: #9aa3d6;
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 2px;
+    letter-spacing: 0.5px;
     border-radius: 7px;
     cursor: pointer;
     font-family: inherit;
@@ -1210,7 +1228,9 @@
   /* Category grid — default view when the shop opens */
   .shop-categories {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    /* v0.47.1 — minmax(0, …): plain 1fr can't shrink below the longest name,
+       which pushed the right-hand tiles out of a narrow box. */
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
     width: 92%;
     max-width: 420px;
@@ -1224,7 +1244,7 @@
     background: rgba(15, 20, 45, 0.65);
     border: 1.5px solid rgba(255,255,255,0.08);
     border-radius: 14px;
-    padding: 20px 14px 14px;
+    padding: 20px 6px 14px; /* v0.47.1 — sides were 14px */
     text-align: center;
     cursor: pointer;
     transition: transform 0.12s, border-color 0.15s, background 0.15s;
@@ -1252,7 +1272,7 @@
   .category-tile-name {
     font-size: 15px;
     font-weight: 700;
-    letter-spacing: 1.5px;
+    letter-spacing: 1px;
     color: #fff;
   }
   .category-tile-tagline {
@@ -1649,21 +1669,21 @@
      tier's own color (set inline via --tier-color from the JS builder). */
   .lb-tiers {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, auto); /* v0.47.1 — was 1fr; INTERMEDIATE needs more than MASTER */
     gap: 6px;
     width: 92%;
     max-width: 380px;
     margin-bottom: 14px;
   }
   .lb-tier {
-    padding: 8px 4px;
+    padding: 8px 2px;
     background: rgba(15, 20, 45, 0.6);
     border: 1px solid rgba(255,255,255,0.1);
     border-radius: 8px;
     color: #9aa3d6;
     font-size: 10px;
     font-weight: 700;
-    letter-spacing: 1px;
+    letter-spacing: 0.5px;
     cursor: pointer;
     font-family: inherit;
     transition: background 0.15s, color 0.15s, border-color 0.15s;
@@ -1676,20 +1696,23 @@
     box-shadow: 0 0 8px color-mix(in srgb, var(--tier-color) 30%, transparent);
   }
   /* Column header + rows share the same grid template so columns align. */
+  /* v0.47.1 — tighter fixed columns and padding: they all came out of NAME,
+     which was down to one letter on short phone pages. */
+  #leaderboardScreen { padding-left: 12px; padding-right: 12px; }
   .lb-head, .lb-row {
     display: grid;
-    grid-template-columns: 30px 1fr 74px 62px;
-    gap: 8px;
+    grid-template-columns: 22px minmax(0, 1fr) 66px 50px;
+    gap: 6px;
     align-items: center;
     width: 92%;
     max-width: 380px;
   }
   .lb-head {
     font-size: 9px;
-    letter-spacing: 1.5px;
+    letter-spacing: 0.5px;
     color: rgba(154, 163, 214, 0.7);
     font-weight: 700;
-    padding: 0 12px 6px;
+    padding: 0 8px 6px;
     border-bottom: 1px solid rgba(255,255,255,0.08);
   }
   .lb-col-points, .lb-col-rounds { text-align: right; }
@@ -1703,7 +1726,8 @@
     margin-top: 6px;
   }
   .lb-row {
-    padding: 9px 12px;
+    width: 100%; /* of .lb-list, which is already 92% */
+    padding: 9px 8px;
     border-radius: 8px;
     font-size: 13px;
   }
@@ -1762,6 +1786,8 @@
     color: #ffd86b;
     letter-spacing: 1px;
     text-shadow: 0 0 12px rgba(255, 216, 107, 0.4);
+    white-space: pre-line; /* v0.47.1 — one line per board */
+    text-align: center;
   }
   .lb-result-entry {
     display: flex;
@@ -2226,7 +2252,7 @@
       <div class="scoreboard-tease">🔒 Something awaits...</div>
     </div>
     <div class="hint" id="startHint">Hold to thrust • Tap to boost</div>
-    <div class="version-badge" id="versionBadge">v0.47.0</div>
+    <div class="version-badge" id="versionBadge">v0.47.1</div>
   </div>
   <div id="gameOverScreen" class="overlay hidden gone">
     <div class="gameover-tier" id="gameoverTier"></div>
@@ -2367,7 +2393,7 @@
     <!-- v0.47.0 — COMPETITIVE / CASUAL. Empty (and invisible) unless the
          ad-continue feature that feeds the casual board is available. -->
     <div class="lb-tiers lb-boards" id="lbBoards" style="display:none"></div>
-    <div class="lb-board-note" id="lbBoardNote" style="display:none">Runs that were continued with an ad</div>
+    <div class="lb-board-note" id="lbBoardNote" style="display:none">Runs that used an ad: 2× coins or a continue</div>
     <!-- Per-tier selector — same 4 tiers as difficulty, always all shown. -->
     <div class="lb-tiers" id="lbTiers"></div>
     <!-- Column headers -->
@@ -2433,7 +2459,7 @@
         <span id="motionToggleLabel">REDUCE MOTION</span>
         <div class="toggle" id="motionToggle" role="switch" aria-checked="false" tabindex="0" aria-labelledby="motionToggleLabel"></div>
       </div>
-      <!-- v0.47.0 — fill the whole display instead of a capped 480x800 box. -->
+      <!-- v0.47.0 — fill the whole display instead of a capped 448x800 box. -->
       <div class="settings-row">
         <span id="fillToggleLabel">FILL SCREEN</span>
         <div class="toggle" id="fillToggle" role="switch" aria-checked="false" tabindex="0" aria-labelledby="fillToggleLabel"></div>
@@ -2542,7 +2568,7 @@
   // ======================================================================
   // VERSION — bump this when you ship a change. Shown on the main menu.
   // ======================================================================
-  const GAME_VERSION = 'v0.47.0';
+  const GAME_VERSION = 'v0.47.1';
 
   // ======================================================================
   // PHASE 2 — MASTER SHOP & NG+ SCAFFOLDING (feature-flagged, hidden)
@@ -3611,10 +3637,19 @@
     H = rect.height / scale;
     // v0.47.0 — everything below BASE_H is ground. Centre the score in it
     // when there's room; otherwise keep the old 4vh position over the field.
+    // v0.47.1 — in a shallow strip drop the SCORE label and shrink the number
+    // to fit, instead of letting both straddle the kill line.
     const groundPx = (H - BASE_H) * scale;
-    const hudPx = hud.offsetHeight || 64;
-    if (groundPx >= hudPx + 8) {
+    hud.classList.remove('hud-compact');
+    let hudPx = hud.offsetHeight || 64;
+    if (groundPx > 0 && groundPx < hudPx + 8) {
+      hud.classList.add('hud-compact');
+      hudPx = hud.offsetHeight || 36;
+    }
+    if (groundPx >= hudPx + 2) {
       hud.style.setProperty('--hud-bottom', `${Math.round((groundPx - hudPx) / 2)}px`);
+    } else if (groundPx > 0) {
+      hud.style.setProperty('--hud-bottom', `${Math.round(groundPx) + 6}px`); // just above it
     } else {
       hud.style.removeProperty('--hud-bottom');
     }
@@ -3989,7 +4024,8 @@
   }
   // === v0.47.0 — casual records ===
   // A run continued with an ad is a CASUAL run: own leaderboard, own local
-  // bests, own best-submitted gate. All three live under one new key so the
+  // bests, own best-submitted gate. (v0.47.1 — a run flown with 2× coins
+  // counts here too, as well as competitively; see gameOver().) All three live under one new key so the
   // competitive keys above are never written by a continued run's total.
   const casual = loadCasualRecords();
   function loadCasualRecords() {
@@ -7693,7 +7729,7 @@
   // tier the player last selected on the menu so it feels continuous.
   let lbCurrentTier = currentDifficultyId;
   // v0.47.0 — which board it is showing: 'competitive' | 'casual'. The casual
-  // board holds runs continued with an ad, so it is offered only where that
+  // board holds runs that used an ad, so it is offered only where that
   // feature is (AD_REWARDS_AVAILABLE) — otherwise it could never fill up.
   let lbCurrentBoard = 'competitive';
 
@@ -7901,7 +7937,34 @@
     if (rank == null) return '🏆 Score submitted';
     return `🏆 Rank #${rank} on ${board === 'casual' ? 'Casual ' : ''}${DIFFICULTIES[tier].name}!`;
   }
-  function handleLeaderboardOnGameOver(tier, score, asteroids, board) {
+  // v0.47.1 — a run can go to more than one board (a 2× coins run goes to
+  // both), so submitting works on a list. Accepted boards are marked here,
+  // whichever run is on screen by then: that score DID go up, and forgetting
+  // it would resubmit a duplicate row. Each board is stored separately, so
+  // sending them together can't lose an entry.
+  async function submitToBoards(tier, name, score, asteroids, boards) {
+    return Promise.all(boards.map(async (b) => {
+      const result = await submitScore(tier, name, score, asteroids, b);
+      // Recorded as each one lands, not after the slowest: closing the app
+      // while one request stalls must not forget the other's acceptance.
+      if (lbSubmissionAccepted(result)) {
+        markSubmitted(tier, score, b);
+        if (name !== playerName) savePlayerName(name); // only a name the server accepted
+      }
+      return result;
+    }));
+  }
+  // The results-screen text: one line per board, or a single line when none
+  // of them took the score.
+  function lbResultText(results, tier, boards) {
+    if (!results.some(lbSubmissionAccepted)) {
+      return results.some(Boolean) ? '🏆 Score not accepted' : '🏆 Couldn\'t reach leaderboard';
+    }
+    return results.map((r, i) => lbSubmissionAccepted(r)
+      ? lbRankText(r.rank, tier, boards[i])
+      : `🏆 ${boards[i] === 'casual' ? 'Casual' : 'Competitive'}: not submitted`).join('\n');
+  }
+  function handleLeaderboardOnGameOver(tier, score, asteroids, boards) {
     const gen = ++lbResultGen;
     lbResultRankEl.style.display = 'none';
     lbResultEntryEl.style.display = 'none';
@@ -7914,38 +7977,38 @@
     lbSubmitBtn.dataset.tier = tier;
     lbSubmitBtn.dataset.score = String(score);
     lbSubmitBtn.dataset.asteroids = String(asteroids);
-    lbSubmitBtn.dataset.board = board; // v0.47.0
+    lbSubmitBtn.dataset.boards = boards.join(','); // v0.47.0; a list since v0.47.1
 
     lbResultEl.style.display = '';
     if (playerName) {
       // Submit in the background; reveal the rank when it lands.
       lbResultRankEl.style.display = '';
       lbResultRankEl.textContent = '🏆 Submitting…';
-      submitScore(tier, playerName, score, asteroids, board).then(result => {
-        // v0.45.0 — a late result still records its own acceptance (that
-        // score DID go up; forgetting it would resubmit a duplicate row),
-        // but only the current run may write to the results screen.
-        if (gen !== lbResultGen) {
-          if (lbSubmissionAccepted(result)) markSubmitted(tier, score, board);
-          return;
-        }
+      submitToBoards(tier, playerName, score, asteroids, boards).then(results => {
+        // v0.45.0 — a late result still records its own acceptance (in
+        // submitToBoards), but only the current run may write to the
+        // results screen.
+        if (gen !== lbResultGen) return;
         // v0.24.0 — a stored name can still bounce off the server filter
         // (e.g. saved before the rules tightened). Reopen the entry row so
         // the player can pick a compliant name without losing the run.
-        if (result && result.error === 'bad name') {
+        if (lbNameRefused(results)) {
           lbResultRankEl.style.display = 'none';
           showLbNameEntry('That name isn\'t allowed — pick another');
           return;
         }
-        if (!result) { lbResultRankEl.textContent = '🏆 Couldn\'t reach leaderboard'; return; }
-        if (!lbSubmissionAccepted(result)) { lbResultRankEl.textContent = '🏆 Score not accepted'; return; } // v0.45.0
-        markSubmitted(tier, score, board); // v0.25.2 — only re-submit on improvement
-        lbResultRankEl.textContent = lbRankText(result.rank, tier, board);
+        lbResultRankEl.textContent = lbResultText(results, tier, boards);
       });
     } else {
       // First submission — collect a name inline.
       showLbNameEntry();
     }
+  }
+
+  // v0.47.1 — every board applies the same name rules, so one refusal speaks
+  // for all; the "none accepted" half just means a retry can't post twice.
+  function lbNameRefused(results) {
+    return results.some(r => r && r.error === 'bad name') && !results.some(lbSubmissionAccepted);
   }
 
   // Show the inline name-entry row, optionally with a feedback message
@@ -7986,7 +8049,7 @@
     const tier = lbSubmitBtn.dataset.tier;
     const score = parseInt(lbSubmitBtn.dataset.score) || 0;
     const asteroids = parseInt(lbSubmitBtn.dataset.asteroids) || 0;
-    const board = lbSubmitBtn.dataset.board; // v0.47.0
+    const boards = (lbSubmitBtn.dataset.boards || 'competitive').split(','); // v0.47.1
     lbResultEntryEl.style.display = 'none';
     lbNameMsg.style.display = 'none';
     lbResultRankEl.style.display = '';
@@ -7996,25 +8059,15 @@
     // immediately visible instead of hidden behind the keyboard.
     lbNameInput.blur();
     const gen = lbResultGen; // v0.45.0 — see handleLeaderboardOnGameOver
-    submitScore(tier, name, score, asteroids, board).then(result => {
-      if (gen !== lbResultGen) {
-        // Late result: keep its bookkeeping, skip the UI (see above).
-        if (lbSubmissionAccepted(result)) { savePlayerName(name); markSubmitted(tier, score, board); }
-        return;
-      }
-      if (result && result.error === 'bad name') {
+    submitToBoards(tier, name, score, asteroids, boards).then(results => {
+      if (gen !== lbResultGen) return;
+      if (lbNameRefused(results)) {
         // Server filter rejected it — reopen entry, don't save the name.
         lbResultRankEl.style.display = 'none';
         showLbNameEntry('That name isn\'t allowed — try another');
         return;
       }
-      if (!result) { lbResultRankEl.textContent = '🏆 Couldn\'t reach leaderboard'; return; }
-      // v0.45.0 — refused for a reason other than the name: don't save the
-      // name (it was never accepted) or mark the score as submitted.
-      if (!lbSubmissionAccepted(result)) { lbResultRankEl.textContent = '🏆 Score not accepted'; return; }
-      savePlayerName(name); // only persist a name the server accepted
-      markSubmitted(tier, score, board); // v0.25.2 — only re-submit on improvement
-      lbResultRankEl.textContent = lbRankText(result.rank, tier, board);
+      lbResultRankEl.textContent = lbResultText(results, tier, boards);
     });
   }
   lbSubmitBtn.addEventListener('pointerdown', (e) => {
@@ -8626,7 +8679,7 @@
     if (isShown(target)) {
       // v0.42.0 — coordinate-space fix. getBoundingClientRect() is in
       // VIEWPORT coordinates, but the ring is absolutely positioned inside
-      // #wrap, which is at most 480x800 (v0.45.0: sized from the safe-area
+      // #wrap, which is at most 448x800 (v0.45.0: sized from the safe-area
       // padded body, no longer from 100vw/100vh) and therefore
       // letterboxed on most phones — it does not start at 0,0. Positioning
       // viewport values inside that box offset the ring by #wrap's own
@@ -9324,6 +9377,18 @@
       shownBestScore = casual.score[tierId];
       shownBestRound = casual.asteroids[tierId];
     }
+    // v0.47.1 — a run flown with 2× coins also counts on the casual board.
+    // It stays competitive too: the doubler pays the wallet and can't touch
+    // the score, so it buys no advantage there. The results screen keeps
+    // showing the competitive bests; the casual ones are raised quietly so a
+    // later continued run isn't called a new best below this one. Read here,
+    // before banking spends the charge.
+    const flownWithDoubler = coinDoublerActive();
+    if (flownWithDoubler && !continuedFrom) {
+      casual.score[tierId] = Math.max(casual.score[tierId] || 0, score);
+      casual.asteroids[tierId] = Math.max(casual.asteroids[tierId] || 0, pairsPassed);
+      saveCasualRecords();
+    }
 
     // === Master unlock check ===
     // If the player just beat the unlock tier (Expert) with the threshold
@@ -9403,9 +9468,13 @@
     // Expert best everyone has from unlocking Master) no longer blocks the
     // first submission. score > 0 is implied since bestSubmitted defaults 0.
     // v0.47.0 — a continued run goes to the casual board and nowhere else.
-    const board = continuedFrom ? 'casual' : 'competitive';
-    if (score > bestSubmitted(tierId, board)) {
-      handleLeaderboardOnGameOver(tierId, score, pairsPassed, board);
+    // v0.47.1 — a 2× coins run goes to both. Each board keeps its own "only
+    // if it improves" rule, so a run can be news on one and not the other.
+    const boards = (continuedFrom ? ['casual']
+      : flownWithDoubler ? ['competitive', 'casual']
+      : ['competitive']).filter(b => score > bestSubmitted(tierId, b));
+    if (boards.length) {
+      handleLeaderboardOnGameOver(tierId, score, pairsPassed, boards);
     } else {
       lbResultEl.style.display = 'none';
     }
