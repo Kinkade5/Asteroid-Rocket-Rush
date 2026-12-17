@@ -1,7 +1,7 @@
 # Rocket Rush
 
 Flappy-style web game: dodge asteroid pairs, collect coins, grab powerups.
-Mobile-first, PWA-enabled. Currently at v0.47.0.
+Mobile-first, PWA-enabled. Currently at v0.47.1.
 Shipping on Google Play as a TWA (`com.astralgamer.rocketrush`) — in closed testing.
 
 Architecture note (v0.24.0): no longer purely single-file — the global
@@ -79,9 +79,9 @@ Inside `index.html`:
 | `rocketRushCoinDoubler` | v0.38.0 — `{runs, day, grants}` for the dormant rewarded-ad coin doubler |
 | `rocketRushSkillTreeGrandfatheredLive` | v0.46.0 — lines exempt from tree edges; written only when `SKILL_TREE_ENABLED` is true (renamed from `rocketRushSkillTreeGrandfathered`, which playtest loads used to write and is now deleted on sight) |
 | `rocketRushDisplay` | v0.47.0 — `{fillScreen}`; absent until the player touches the switch (default follows orientation) |
-| `rocketRushCasualRecords` | v0.47.0 — `{score, asteroids, submitted}` per tier, for runs continued with an ad |
+| `rocketRushCasualRecords` | v0.47.0 — `{score, asteroids, submitted}` per tier, for runs that used an ad (continued, or since v0.47.1 flown with 2× coins) |
 
-## Recent history (v0.18.0 → v0.47.0)
+## Recent history (v0.18.0 → v0.47.1)
 
 1. **v0.18.0**: Rebuilt "Deflection Field" (repulsion) into "Guidance System" (gap centering).
 2. **v0.19.0**: Added velocity damping to fix oscillation.
@@ -974,6 +974,40 @@ Inside `index.html`:
       (9 viewports × 3 fill settings, plus insets), 57 continue/casual checks, plus a
       v0.46.0-vs-v0.47.0 behaviour comparison with no differences beyond
       random sampling. **Not confirmed on a phone.**
+37. **v0.47.1**: **2× coins runs count on the casual board + the ground
+    always shows.**
+    - A run flown with the 2× coin doubler is now submitted to the casual
+      board **as well as** competitive (it was competitive only). It stays
+      competitive because the doubler pays the wallet and never the score. A
+      *continued* run is still casual only. Submitting works on a list of
+      boards (`submitToBoards()`); each keeps its own only-if-it-improves
+      gate and its own accepted/failed line on the results screen. Counted by
+      `coinDoublerActive()`, so it is inert while ads are dormant.
+    - **Ground missing in browsers** (reported as "the playtest is missing
+      the ground"). Not a playtest difference: `?playtest=1` serves the same
+      file. The ground is drawn in the space left under the field, and the
+      v0.47.0 width cap of 60% of the height left none wherever it applied —
+      every desktop window, and phone browsers whose toolbars shorten the
+      page (S24 Ultra-sized: 184px in the app, 59px in Chrome, 0 below
+      ~640px of height). Cap is now 56% (`56cqh`, 448px × 800px when not
+      filling), which reserves ~43 units. The installed app is width-limited
+      and unchanged. In a shallow strip the score drops its label and shrinks
+      to fit instead of straddling the kill line (`#hud.hud-compact`). The
+      canvas is also capped by height on its own, for pages under ~571px
+      where the menus' 320px minimum width wins.
+    - The narrower box squeezed menus on short pages, so these got tighter
+      fixed spacing: leaderboard columns (names were down to one letter),
+      shop tiles and tabs, the results numbers. **Rule: check menus at
+      360x560 and 1280x600 after any change to `#wrap`.**
+    - **What `?playtest=1` still changes, on purpose**: simulated ads (2×
+      coins, continue, the casual tab), the skill-tree shop layout, the MASTER
+      tab without NG+, the demo saucer skin, and `rrStartUpgradeCoach()`.
+      Everything else is the same code; there is no separate playtest build
+      to merge.
+    - Verified in headless Chrome: 582 new checks (board routing, partial
+      failures, late and stalled results, ground and menus across 15-16 screen
+      sizes on main and playtest), plus the v0.47.0 suites (158 + 57). **Not confirmed on a
+      phone.**
 
 Guidance tuning knobs in one block, all single-line edits:
 
