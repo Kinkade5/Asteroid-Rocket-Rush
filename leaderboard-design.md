@@ -105,5 +105,11 @@ Runs continued by watching an ad go to a separate board so the competitive one
 stays ad-free. Same endpoint with `board: "casual"` (POST body) or
 `?board=casual` (GET); stored under `casual-<tier>`. No `board` means
 competitive, under the original `<tier>` keys. Since v0.47.1 a run flown with
-2× coins is posted to both boards (the doubler never affects score). Unknown boards get a 400. The
+2× coins is posted to both boards (the doubler never affects score).
+
+## Realms board (v0.48.0)
+
+Realms mode has different obstacles, so it ranks separately: `board: "realms"`,
+stored under `realms-<tier>`. The client's board tabs (CLASSIC / REALMS, plus
+CASUAL where ads are available) are always shown from this version on. Unknown boards get a 400. The
 client shows the switch only while ad-continue is available.
