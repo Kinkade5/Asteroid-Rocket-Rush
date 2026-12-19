@@ -502,7 +502,7 @@
   .continue-note.warn { margin-top: -8px; color: #ffb84d; }
   .continue-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; }
   /* Reuses the tier chips' look; two halves instead of four. */
-  .lb-tiers.lb-boards { grid-template-columns: repeat(2, 1fr); margin-bottom: 8px; }
+  .lb-tiers.lb-boards { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; margin-bottom: 8px; }
   .lb-board-note { font-size: 11px; color: #8a93c0; margin: -4px 0 10px; text-align: center; }
   /* === "Press back again to exit" hint (v0.26.0) === */
   /* Android convention: first back-press at the menu root shows this and
@@ -1824,7 +1824,56 @@
     letter-spacing: 1px;
     color: #ffb84d;
   }
+  /* === v0.48.0 — CLASSIC / REALMS switch === */
+  .mode-row {
+    display: flex;
+    gap: 4px;
+    width: 92%;
+    max-width: 260px;
+    padding: 4px;
+    margin: -14px 0 18px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(15, 20, 45, 0.6);
+  }
+  .mode-btn {
+    position: relative;
+    flex: 1;
+    padding: 8px 4px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: #9aa3d6;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .mode-btn.selected { background: rgba(255, 216, 107, 0.16); color: #ffd86b; }
+  .mode-btn.selected[data-mode="realms"] { background: rgba(200, 121, 255, 0.24); color: #e2b8ff; }
+  .mode-new {
+    position: absolute;
+    top: -9px;
+    right: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #ff5a9e;
+    color: #fff;
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
   /* === Difficulty selector on start menu === */
+  /* v0.48.0 — short screens get back the height the mode switch took, so the
+     progress tile at the bottom of the menu is no more squeezed than before.
+     (!important: two of the buttons carry an inline margin-top.) */
+  @media (max-height: 720px) {
+    #startScreen .mode-row { margin: -20px 0 12px; }
+    #startScreen .difficulty-label { display: none; }
+    #startScreen > .btn-secondary:not(.tutorial-cta) { margin-top: 9px !important; }
+    #startScreen > #tutorialBtn.tutorial-cta { margin-bottom: 9px; }
+  }
   .difficulty-label {
     font-size: 10px;
     letter-spacing: 3px;
@@ -1936,7 +1985,10 @@
     font-weight: 700;
     letter-spacing: 1.5px;
     font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    border-radius: 999px;
+    /* v0.48.0 — "INTERMEDIATE · REALMS" reached the shield badge on short
+       pages. It wraps there instead; 12px still reads as a pill on one line. */
+    max-width: calc(100% - 180px);
+    border-radius: 12px;
     border: 1px solid currentColor;
     background: rgba(10, 15, 40, 0.55);
     backdrop-filter: blur(8px);
@@ -1950,7 +2002,7 @@
   .gameover-tier {
     font-size: 11px;
     font-weight: 800;
-    letter-spacing: 3px;
+    letter-spacing: 2px; /* v0.48.0 — was 3px; room for "· REALMS" */
     margin-bottom: 8px;
     padding: 4px 12px;
     border-radius: 999px;
@@ -2219,7 +2271,13 @@
     <button class="settings-btn" id="settingsBtn" aria-label="Settings">⚙</button>
     <div class="wallet-badge" id="walletBadge"><span class="coin-icon">●</span><span id="walletAmount">0</span></div>
     <div class="title">ROCKET RUSH</div>
-    <div class="subtitle">DODGE • COLLECT • SURVIVE</div>
+    <div class="subtitle" id="menuSubtitle">DODGE • COLLECT • SURVIVE</div>
+    <!-- v0.48.0 — game mode. The subtitle above describes the selected one,
+         so the switch needs no extra line on an already tall menu. -->
+    <div class="mode-row" id="modeRow" role="group" aria-label="Game mode">
+      <button class="mode-btn" data-mode="classic">CLASSIC</button>
+      <button class="mode-btn" data-mode="realms">REALMS<span class="mode-new" id="modeNew">NEW</span></button>
+    </div>
     <div class="difficulty-label">DIFFICULTY</div>
     <div class="difficulty-row" id="difficultyRow"></div>
     <button class="btn" id="startBtn">LAUNCH 🚀</button>
@@ -2252,7 +2310,7 @@
       <div class="scoreboard-tease">🔒 Something awaits...</div>
     </div>
     <div class="hint" id="startHint">Hold to thrust • Tap to boost</div>
-    <div class="version-badge" id="versionBadge">v0.47.1</div>
+    <div class="version-badge" id="versionBadge">v0.48.0</div>
   </div>
   <div id="gameOverScreen" class="overlay hidden gone">
     <div class="gameover-tier" id="gameoverTier"></div>
@@ -2392,7 +2450,7 @@
     </div>
     <!-- v0.47.0 — COMPETITIVE / CASUAL. Empty (and invisible) unless the
          ad-continue feature that feeds the casual board is available. -->
-    <div class="lb-tiers lb-boards" id="lbBoards" style="display:none"></div>
+    <div class="lb-tiers lb-boards" id="lbBoards"></div>
     <div class="lb-board-note" id="lbBoardNote" style="display:none">Runs that used an ad: 2× coins or a continue</div>
     <!-- Per-tier selector — same 4 tiers as difficulty, always all shown. -->
     <div class="lb-tiers" id="lbTiers"></div>
@@ -2568,7 +2626,7 @@
   // ======================================================================
   // VERSION — bump this when you ship a change. Shown on the main menu.
   // ======================================================================
-  const GAME_VERSION = 'v0.47.1';
+  const GAME_VERSION = 'v0.48.0';
 
   // ======================================================================
   // PHASE 2 — MASTER SHOP & NG+ SCAFFOLDING (feature-flagged, hidden)
@@ -2997,6 +3055,16 @@
         tone({ freq: 440, freqEnd: 1760, dur: 0.35, type: 'triangle', gain: 0.15, delay: 0.08 });
         tone({ freq: 2637, dur: 0.2, type: 'sine', gain: 0.1, delay: 0.3 });
         noise({ dur: 0.35, gain: 0.15, filterFreq: 1200, sweepTo: 4000, filterQ: 1.5 });
+      },
+      // v0.48.0 — stepping through a portal: a falling whoosh that opens out
+      // into a suspended chord. Softer than phoenix(); nothing was at stake.
+      portal() {
+        if (!settings.sfxOn || !ctx) return;
+        noise({ dur: 0.55, gain: 0.16, filterFreq: 3200, sweepTo: 300, filterQ: 2 });
+        tone({ freq: 980, freqEnd: 196, dur: 0.45, type: 'sine', gain: 0.2 });
+        for (const [i, freq] of [392, 587, 880].entries()) {
+          tone({ freq, dur: 0.55, type: 'triangle', gain: 0.1, delay: 0.28 + i * 0.06 });
+        }
       },
       // v0.22.0 — combined-multiplier milestone fanfare (5× / 10×). A bright
       // ascending arpeggio; the 10× tier starts higher and adds a top
@@ -3566,6 +3634,11 @@
   const lbNameMsg = document.getElementById('lbNameMsg'); // v0.24.0 — name-rule feedback
   // v0.26.0 — pause screen + Android back-button exit hint
   const pauseScreen = document.getElementById('pauseScreen');
+  // v0.48.0 — game mode switch
+  const modeRow      = document.getElementById('modeRow');
+  const modeNewEl    = document.getElementById('modeNew');
+  const menuSubtitle = document.getElementById('menuSubtitle');
+  const roundLabelEl = document.querySelector('#roundHud .round-label');
   // v0.47.0 — continue offer + casual board
   const continueScreen = document.getElementById('continueScreen');
   const continueWarn   = document.getElementById('continueWarn');
@@ -3946,6 +4019,14 @@
     try { localStorage.setItem('rocketRushDifficulty', id); } catch (_) {}
   }
 
+  // === v0.48.0 — game mode ===
+  // What the next run will be; reset() latches it for the run itself.
+  let gameMode = localStorage.getItem('rocketRushMode') === 'realms' ? 'realms' : 'classic';
+  function setGameMode(id) {
+    gameMode = id === 'realms' ? 'realms' : 'classic';
+    localStorage.setItem('rocketRushMode', gameMode); // the shim never throws (v0.43.0)
+  }
+
   // === Master unlock tracking ===
   // Persisted separately from the difficulty itself so we don't accidentally
   // wipe the unlock by clearing the difficulty key.
@@ -4027,26 +4108,30 @@
   // bests, own best-submitted gate. (v0.47.1 — a run flown with 2× coins
   // counts here too, as well as competitively; see gameOver().) All three live under one new key so the
   // competitive keys above are never written by a continued run's total.
-  const casual = loadCasualRecords();
-  function loadCasualRecords() {
+  // v0.48.0 — Realms keeps the same three records under its own key, for the
+  // same reason: its scores must never be measured against Classic's.
+  const SIDE_RECORD_KEYS = { casual: 'rocketRushCasualRecords', realms: 'rocketRushRealmsRecords' };
+  const sideRecords = { casual: loadSideRecords('casual'), realms: loadSideRecords('realms') };
+  function loadSideRecords(board) {
     let raw = null;
-    try { raw = JSON.parse(localStorage.getItem('rocketRushCasualRecords') || 'null'); } catch (_) {}
+    try { raw = JSON.parse(localStorage.getItem(SIDE_RECORD_KEYS[board]) || 'null'); } catch (_) {}
     const part = (k) => ({ ...defaultTierRecord(), ...((raw && raw[k]) || {}) });
     return { score: part('score'), asteroids: part('asteroids'), submitted: part('submitted') };
   }
-  function saveCasualRecords() {
-    try { localStorage.setItem('rocketRushCasualRecords', JSON.stringify(casual)); } catch (_) {}
+  function saveSideRecords(board) {
+    try { localStorage.setItem(SIDE_RECORD_KEYS[board], JSON.stringify(sideRecords[board])); } catch (_) {}
   }
-  // Best score already on a given board ('competitive' | 'casual').
+  // Best score already on a given board ('competitive' | 'casual' | 'realms').
   function bestSubmitted(tier, board) {
-    return (board === 'casual' ? casual.submitted : bestSubmittedByTier)[tier] || 0;
+    return (sideRecords[board] ? sideRecords[board].submitted : bestSubmittedByTier)[tier] || 0;
   }
   // Record a score the server accepted, so we only re-submit on improvement.
   function markSubmitted(tier, score, board) {
-    if (board === 'casual') { // v0.47.0
-      if (score > (casual.submitted[tier] || 0)) {
-        casual.submitted[tier] = score;
-        saveCasualRecords();
+    const side = sideRecords[board]; // v0.47.0 casual, v0.48.0 realms
+    if (side) {
+      if (score > (side.submitted[tier] || 0)) {
+        side.submitted[tier] = score;
+        saveSideRecords(board);
       }
       return;
     }
@@ -5855,6 +5940,7 @@
     clearThrustHolds();  // v0.43.0 — was `thrusting = false`; a run starts with nothing held
     endedByQuit = false; // v0.43.0
     continuedFrom = null; // v0.47.0
+    resetRealms(gameMode === 'realms' && !tutorialActive); // v0.48.0
     initStars();
     initPlanets();
   }
@@ -5884,7 +5970,13 @@
       seed: Math.random() * 1000,
       top: false,
     });
+    spawnGapCoins(x, width, gapY, gapSize);
+  }
 
+  // v0.48.0 — lifted out of spawnAsteroidPair() unchanged, so Realms gates
+  // hand out coins on exactly the same terms. `x`/`width` are the gate's,
+  // `gapY`/`gapSize` its opening.
+  function spawnGapCoins(x, width, gapY, gapSize) {
     // === Spawn coin(s) in the gap ===
     // Four placement strategies, weighted by rarity (v0.21.0 added silver):
     //   1. Single bronze in center of gap          (safe, common   — 45%)
@@ -6032,6 +6124,268 @@
     powerups.push({ x, y, type, r: 14, phase: Math.random() * Math.PI * 2 });
   }
 
+  // ======================================================================
+  // v0.48.0 — REALMS MODE
+  // ======================================================================
+  // A second way to play (CLASSIC / REALMS switch on the menu). Same rocket,
+  // same difficulty tiers, same coins and powerups; what changes is the
+  // world. Every REALM_ROUNDS gates a pair of portals fills the screen, one
+  // above the other, each labelled with where it leads. Whichever half the
+  // rocket is in when it arrives decides — so a portal can't be missed, only
+  // chosen. Each realm has its own backdrop, ground and KIND of gate.
+  //
+  // Fairness rules the gates follow:
+  //   - an opening is as wide as Classic's at the same round. Reef dips to
+  //     85% of that and ember's two are 78% of it (you get a choice of
+  //     route), but none is ever under the tier's gapMin;
+  //   - what you see is the hitbox: gates are drawn to their rectangle, with
+  //     blunt ends, because collision is circle-vs-rectangle;
+  //   - consecutive openings are at most REALM_MAX_SHIFT apart;
+  //   - all motion runs on the world clock (sdt), so Hyperfocus slows it and
+  //     a pause holds it. Nothing here reads performance.now().
+  //
+  // Realms runs have their own leaderboard and local bests, because scores
+  // against different obstacles aren't comparable. Everything else counts as
+  // an ordinary run on that tier: coins, lifetime, the Master unlock and ✦
+  // milestones (those are thresholds, not rankings).
+  const REALM_ROUNDS = 10;        // gates per realm
+  const REALM_MAX_SHIFT = 260;    // furthest an opening may move between gates
+  const REALM_WIPE_MS = 650;      // the new world spreading out from the rocket
+  const REALM_BANNER_MS = 2600;
+  const REALM_CYCLE = 170;        // frames for one full glide / breath (~2.8s)
+  const REALM_STAGGER = 30;       // crystal: how far the two spires are offset
+  // `gate` picks the behaviour in layoutGate(); `w` is the gate's width.
+  // Looks live with the drawing code (REALM_LOOKS).
+  const REALMS = {
+    space:   { id: 'space',   name: 'DEEP SPACE',      color: '#a9c0ff', gate: 'still',   w: 58,
+               hint: 'Fly 10 rounds to reach a portal' },
+    crystal: { id: 'crystal', name: 'CRYSTAL CAVERNS', color: '#7df0ff', gate: 'stagger', w: 46,
+               hint: 'Uneven spires — slip through on a slant' },
+    neon:    { id: 'neon',    name: 'NEON GRID',       color: '#ff7ade', gate: 'glide',   w: 38,
+               hint: 'The laser gates slide up and down' },
+    reef:    { id: 'reef',    name: 'COSMIC REEF',     color: '#6affc8', gate: 'breathe', w: 54,
+               hint: 'The coral opens and closes' },
+    ember:   { id: 'ember',   name: 'EMBER WORLD',     color: '#ffab5e', gate: 'twin',    w: 54,
+               hint: 'Two ways through — pick one' },
+  };
+  const REALM_IDS = Object.keys(REALMS);
+
+  let realmsRun = false;          // latched at reset(): is THIS run a Realms run?
+  let realm = REALMS.space;       // where the rocket is now (always space in Classic)
+  let realmFrom = null;           // the world being wiped away, while realmWipeMs > 0
+  let realmWipeMs = 0;
+  let realmBannerMs = 0;
+  let realmRound = 0;             // gates spawned in this realm so far
+  let realmVisited = [];          // ids, oldest first — portals prefer unseen worlds
+  let realmLastMid = null;        // centre of the last opening (see pickGapMid)
+  let gates = [];                 // live gates; their pieces also sit in `asteroids`
+  let portal = null;              // { x, to: [upperId, lowerId], t }
+
+  function resetRealms(active) {
+    if (realm !== REALMS.space || realmWipeMs > 0) clearSightings(); // no dragons over the menu
+    realmsRun = active;
+    realm = REALMS.space;
+    realmFrom = null;
+    realmWipeMs = 0;
+    realmBannerMs = active ? REALM_BANNER_MS : 0;
+    realmRound = 0;
+    realmVisited = ['space'];
+    realmLastMid = null;
+    gates = [];
+    portal = null;
+  }
+
+  // Random centre for an opening in [lo, hi], within reach of the last one.
+  function pickGapMid(lo, hi) {
+    if (realmLastMid !== null) {
+      const l = Math.max(lo, realmLastMid - REALM_MAX_SHIFT);
+      const h = Math.min(hi, realmLastMid + REALM_MAX_SHIFT);
+      if (l < h) { lo = l; hi = h; }
+    }
+    realmLastMid = lo + Math.random() * Math.max(0, hi - lo);
+    return realmLastMid;
+  }
+
+  // Called by update() where Classic calls spawnAsteroidPair(). Sets
+  // nextAsteroidX itself: after the last gate of a realm it parks at
+  // Infinity, and enterPortal() starts the next realm's gates.
+  function spawnRealmStep(x) {
+    if (realmRound >= REALM_ROUNDS) {
+      spawnPortals(x + 70); // far enough out for its lead-in coins to scroll in too
+      nextAsteroidX = Infinity;
+      return;
+    }
+    realmRound++;
+    const diff = getDifficulty();
+    const classicGap = Math.max(diff.gapMin, diff.gapSize - pairsPassed * getGapRamp());
+    const size = realm.gate === 'twin' ? Math.max(diff.gapMin, classicGap * 0.78) : classicGap;
+    const w = realm.w;
+    const g = { kind: realm.gate, x, right: w, size, t: Math.random() * REALM_CYCLE, dy: 0, open: [], parts: [] };
+    const addPart = (dx, top) => {
+      const a = { x: x + dx, y: 0, w, h: 0, passed: false, seed: Math.random() * 1000, top, gate: g, look: realm.id };
+      g.parts.push(a);
+      asteroids.push(a);
+    };
+    if (g.kind === 'twin') {
+      // upper rock / opening / floating rock / opening / lower rock
+      g.block = Math.max(44, Math.min(84, BASE_H - 2 * size - 100));
+      const free = BASE_H - 2 * size - g.block;
+      let lo = 40, hi = Math.max(41, free - 40);
+      if (realmLastMid !== null) {          // here: the last upper rock's height
+        lo = Math.max(lo, Math.min(hi - 1, realmLastMid - 230));
+        hi = Math.min(hi, Math.max(lo + 1, realmLastMid + 230));
+      }
+      g.h1 = realmLastMid = lo + Math.random() * (hi - lo);
+      addPart(0, true); addPart(0, false); addPart(0, false);
+    } else {
+      // Same 80-unit margins at top and bottom as Classic.
+      if (g.kind === 'glide') {
+        g.amp = Math.min(34, size * 0.22);
+        g.mid = pickGapMid(80 + size / 2 + g.amp, BASE_H - 80 - size / 2 - g.amp);
+      } else if (g.kind === 'breathe') {
+        g.lo = Math.max(diff.gapMin, size * 0.85);
+        g.hi = size * 1.35;
+        g.mid = pickGapMid(80 + g.hi / 2, BASE_H - 80 - g.hi / 2);
+      } else {
+        g.mid = pickGapMid(80 + size / 2, BASE_H - 80 - size / 2);
+      }
+      const lead = g.kind === 'stagger' ? (Math.random() < 0.5 ? 1 : 2) : 0;
+      if (lead) g.right = w + REALM_STAGGER;
+      addPart(lead === 2 ? REALM_STAGGER : 0, true);
+      addPart(lead === 1 ? REALM_STAGGER : 0, false);
+    }
+    layoutGate(g);
+    gates.push(g);
+
+    // Coins ride their gate (see updateRealms), except platinum, which sits
+    // in the corridor behind it. Reef coins are placed for the narrowest
+    // opening so they're never inside the coral.
+    const lane = g.open[Math.floor(Math.random() * g.open.length)];
+    const safe = g.kind === 'breathe' ? g.lo : lane[1] - lane[0];
+    const firstNew = coins.length;
+    spawnGapCoins(x, g.right, (lane[0] + lane[1]) / 2 - safe / 2, safe);
+    for (let i = firstNew; i < coins.length; i++) {
+      if (coins[i].kind !== 'platinum') coins[i].gate = g;
+    }
+    // A wider gate pushes the next one back, so the corridor never shrinks.
+    nextAsteroidX = BASE_W + 170 + Math.random() * 30 + Math.max(0, g.right - 58);
+  }
+
+  // Put a gate's pieces where they belong for its clock, and record the
+  // openings (what Guidance aims at) and how far they moved this step.
+  function layoutGate(g) {
+    const before = g.open.length ? g.open[0][0] + g.open[0][1] : null;
+    if (g.kind === 'twin') {
+      const [a, b, c] = g.parts;
+      a.y = 0;                      a.h = g.h1;
+      b.y = g.h1 + g.size;          b.h = g.block;
+      c.y = b.y + g.block + g.size; c.h = BASE_H - c.y;
+      g.open = [[a.h, b.y], [b.y + b.h, c.y]];
+    } else {
+      const wave = g.t / REALM_CYCLE * Math.PI * 2;
+      let mid = g.mid, size = g.size;
+      if (g.kind === 'glide') mid += g.amp * Math.sin(wave);
+      if (g.kind === 'breathe') size = g.lo + (g.hi - g.lo) * (0.5 - 0.5 * Math.cos(wave));
+      const [a, b] = g.parts;
+      a.y = 0;              a.h = mid - size / 2;
+      b.y = mid + size / 2; b.h = BASE_H - b.y;
+      g.open = [[a.h, b.y]];
+    }
+    g.dy = before === null ? 0 : (g.open[0][0] + g.open[0][1] - before) / 2;
+  }
+
+  // The opening a top piece leads to: { top, bottom }, or null when its lower
+  // half is gone (blasted). Used by Guidance and powerup placement, which
+  // used to match the two halves by equal x — crystal's halves aren't at the
+  // same x, and ember has two openings, where the nearer one is the only
+  // helpful answer.
+  function openingOf(a) {
+    if (a.gate) {
+      let best = null;
+      for (const [top, bottom] of a.gate.open) {
+        const d = Math.abs((top + bottom) / 2 - rocket.y);
+        if (!best || d < best.d) best = { top, bottom, d };
+      }
+      return best;
+    }
+    for (const b of asteroids) {
+      if (!b.top && b.x === a.x) return { top: a.h, bottom: b.y };
+    }
+    return null;
+  }
+
+  // Where a pair stops being in the way. Classic's halves share an x and a
+  // width; crystal's don't, and its lower spire can trail the upper one by
+  // REALM_STAGGER. Guidance and scoring both went by the top piece alone, so
+  // Autopilot let go early and pulled the rocket down into that spire.
+  function pairRight(a) {
+    return a.gate ? a.gate.x + a.gate.right : a.x + a.w;
+  }
+
+  // One step of gate motion and portal travel. Runs right after the world
+  // has scrolled and before coins, scoring and collisions look at it.
+  function updateRealms(scroll, sdt) {
+    for (const g of gates) {
+      g.x -= scroll;
+      g.t += sdt;
+      if (g.kind === 'glide' || g.kind === 'breathe') layoutGate(g);
+    }
+    for (const c of coins) if (c.gate && !c.collected) c.y += c.gate.dy;
+    for (const p of powerups) if (p.gate) p.y += p.gate.dy;
+    // Kept until well off screen even if its pieces were blasted: coins still
+    // riding it read its dy every step.
+    gates = gates.filter(g => g.x > -160);
+    if (portal) {
+      portal.x -= scroll;
+      portal.t += sdt;
+      if (portal.x <= rocket.x) enterPortal();
+    }
+  }
+
+  // Two destinations, never the current world, least recently seen first.
+  function pickDestinations() {
+    const options = REALM_IDS.filter(id => id !== realm.id)
+      .map(id => ({ id, seen: realmVisited.lastIndexOf(id), r: Math.random() }))
+      .sort((a, b) => a.seen - b.seen || a.r - b.r)
+      .slice(0, 2).map(o => o.id);
+    return Math.random() < 0.5 ? options : options.reverse();
+  }
+  function spawnPortals(x) {
+    portal = { x, to: pickDestinations(), t: 0 };
+    // Three bronze leading toward one of them: something to do in the calm,
+    // and it shows a new player that the two halves are a choice.
+    const laneY = Math.random() < 0.5 ? BASE_H * 0.25 : BASE_H * 0.75;
+    // Spaced to miss the portal's name, which runs up its near side.
+    [92, 66, 26].forEach((back, i) => {
+      coins.push(makeCoin(x - back, BASE_H / 2 + (laneY - BASE_H / 2) * (i + 1) / 3, 'bronze'));
+    });
+  }
+  function enterPortal() {
+    const id = portal.to[rocket.y < BASE_H / 2 ? 0 : 1];
+    portal = null;
+    realmFrom = realm;
+    realm = REALMS[id];
+    // Reduce Motion: cut straight to the new world instead of the wipe.
+    realmWipeMs = Accessibility.isReducedMotion() ? 0 : REALM_WIPE_MS;
+    realmBannerMs = REALM_BANNER_MS;
+    realmRound = 0;
+    realmLastMid = null;
+    realmVisited.push(id);
+    nextAsteroidX = BASE_W + 30;
+    // A moon rover shouldn't follow you onto a reef. With the wipe it stays in
+    // the old world until that is covered (render() clears it then).
+    if (realmWipeMs <= 0) clearSightings();
+    addParticles(rocket.x, rocket.y, { n: 26, color: realm.color, speed: 4, life: 34, size: 2.4 });
+    flashEl.style.transition = 'none';
+    flashEl.style.opacity = String(0.4 * Accessibility.flashScale());
+    requestAnimationFrame(() => {
+      flashEl.style.transition = 'opacity 0.35s ease-out';
+      flashEl.style.opacity = '0';
+    });
+    if (navigator.vibrate) navigator.vibrate([15, 25, 35]);
+    Audio.play.portal();
+  }
+
   function addParticles(x, y, opts = {}) {
     // v0.15.0 — reduced motion halves particle spawn count. Also a
     // framerate win on lower-end devices. Ceiling so n=1 callers still
@@ -6088,7 +6442,8 @@
     const cx = a.x + a.w / 2;
     const cy = a.y + a.h / 2;
     // Mix of palette colors — randomize per particle for a speckled look
-    const palette = ['#7a6a8c', '#4a3a5c', '#3a2a4c', '#9a8aac'];
+    // v0.48.0 — from the realm it was built in (space = the original four)
+    const palette = REALM_LOOKS[a.look || 'space'].shatter;
     // v0.15.0 — scale with reduced-motion particle factor (min 1 so the
     // shatter still visually registers even if scale would round to 0).
     const count = Math.max(1, Math.ceil(6 * Accessibility.particleScale()));
@@ -6817,6 +7172,29 @@
   }
 
   // ===== Difficulty selector =====
+  // v0.48.0 — CLASSIC / REALMS switch. NEW shows until the player has
+  // touched it once (the key is only written by a choice).
+  function refreshModeUI() {
+    modeRow.querySelectorAll('.mode-btn').forEach(btn => {
+      const on = btn.getAttribute('data-mode') === gameMode;
+      btn.classList.toggle('selected', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    modeNewEl.style.display = localStorage.getItem('rocketRushMode') === null ? '' : 'none';
+    menuSubtitle.textContent = gameMode === 'realms'
+      ? 'EVERY PORTAL, A NEW WORLD' : 'DODGE • COLLECT • SURVIVE';
+  }
+  modeRow.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      ensureAudio();
+      Audio.play.uiClick();
+      setGameMode(btn.getAttribute('data-mode'));
+      refreshModeUI();
+    });
+  });
+
   // Builds the 4-tile selector on the start menu. Rebuilt whenever unlock
   // state changes (so Master transitions from locked → selectable without
   // a reload) or when the player picks a different tier. Tiles show:
@@ -6876,7 +7254,8 @@
   function refreshTierBadge() {
     const d = getDifficulty();
     // v0.47.0 — a continued run says so while it's being flown.
-    tierBadge.textContent = d.name.toUpperCase() + (continuedFrom ? ' · CASUAL' : '');
+    tierBadge.textContent = d.name.toUpperCase() + (continuedFrom ? ' ·\u00A0CASUAL' : realmsRun ? ' ·\u00A0REALMS' : '');
+    roundLabelEl.textContent = realmsRun ? 'ROUND' : 'ASTEROIDS'; // v0.48.0 — they aren't all asteroids there
     tierBadge.style.color = d.color;
   }
 
@@ -6884,7 +7263,9 @@
   // during play, reinforces which difficulty the stats below belong to.
   function refreshGameoverTier() {
     const d = getDifficulty();
-    gameoverTier.textContent = d.name.toUpperCase() + ' TIER' + (continuedFrom ? ' · CASUAL RUN' : ''); // v0.47.0
+    // v0.47.0, v0.48.0 — a suffix takes TIER's place: with both, the pill ran
+    // under the shield badge on short screens.
+    gameoverTier.textContent = d.name.toUpperCase() + (continuedFrom ? ' · CASUAL RUN' : realmsRun ? ' · REALMS' : ' TIER');
     gameoverTier.style.color = d.color;
   }
 
@@ -7728,7 +8109,8 @@
   // Which tier the leaderboard overlay is currently showing. Defaults to the
   // tier the player last selected on the menu so it feels continuous.
   let lbCurrentTier = currentDifficultyId;
-  // v0.47.0 — which board it is showing: 'competitive' | 'casual'. The casual
+  // v0.47.0 — which board it is showing: 'competitive' (labelled CLASSIC since
+  // v0.48.0 added 'realms' next to it) | 'realms' | 'casual'. The casual
   // board holds runs that used an ad, so it is offered only where that
   // feature is (AD_REWARDS_AVAILABLE) — otherwise it could never fill up.
   let lbCurrentBoard = 'competitive';
@@ -7747,10 +8129,10 @@
   }
 
   // GET the board for a tier. Returns entries array, or throws on failure.
-  // v0.47.0 — `board` picks the casual board. The competitive request is left
+  // v0.47.0 — `board` picks another board. The competitive request is left
   // exactly as it was (no parameter), so it needs nothing new from the server.
   async function fetchLeaderboard(tier, board) {
-    const boardQs = board === 'casual' ? '&board=casual' : '';
+    const boardQs = sideRecords[board] ? `&board=${board}` : '';
     const res = await fetch(`${LEADERBOARD_API}?tier=${encodeURIComponent(tier)}${boardQs}`, {
       method: 'GET', headers: { 'accept': 'application/json' },
       signal: lbSignal(), // v0.45.0
@@ -7770,7 +8152,7 @@
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         // v0.47.0 — board is undefined (so omitted) for competitive runs
-        body: JSON.stringify({ tier, name, score, asteroids, board: board === 'casual' ? 'casual' : undefined }),
+        body: JSON.stringify({ tier, name, score, asteroids, board: sideRecords[board] ? board : undefined }),
         signal: lbSignal(), // v0.45.0
       });
       const data = await res.json().catch(() => null);
@@ -7794,15 +8176,16 @@
     return cleaned;
   }
 
-  // v0.47.0 — COMPETITIVE / CASUAL switch above the tier chips.
+  // v0.47.0 — board switch above the tier chips. v0.48.0 — now always shown,
+  // because Realms is for everyone; CASUAL joins it where ads are available.
   const LB_BOARDS = [
-    { id: 'competitive', name: 'COMPETITIVE', color: '#ffd86b' },
-    { id: 'casual',      name: 'CASUAL',      color: '#6af0ff' },
-  ];
+    { id: 'competitive', name: 'CLASSIC', color: '#ffd86b' },
+    { id: 'realms',      name: 'REALMS',  color: '#d79aff' },
+    { id: 'casual',      name: 'CASUAL',  color: '#6af0ff' },
+  ].filter(b => b.id !== 'casual' || AD_REWARDS_AVAILABLE);
+  const LB_BOARD_LABEL = { competitive: 'Classic', realms: 'Realms', casual: 'Casual' };
   function renderLbBoards() {
-    lbBoardsEl.style.display = AD_REWARDS_AVAILABLE ? '' : 'none';
     lbBoardNoteEl.style.display = lbCurrentBoard === 'casual' ? '' : 'none';
-    if (!AD_REWARDS_AVAILABLE) return;
     lbBoardsEl.innerHTML = LB_BOARDS.map(b =>
       `<button class="lb-tier${b.id === lbCurrentBoard ? ' active' : ''}" data-lbboard="${b.id}" style="--tier-color:${b.color}">${b.name}</button>`
     ).join('');
@@ -7890,7 +8273,7 @@
 
   function openLeaderboard() {
     lbCurrentTier = currentDifficultyId; // open on the tier you're playing
-    lbCurrentBoard = 'competitive'; // v0.47.0
+    lbCurrentBoard = gameMode === 'realms' ? 'realms' : 'competitive'; // v0.47.0, v0.48.0 — and the mode
     renderLbBoards();
     renderLbTiers();
     loadLbList();
@@ -7935,7 +8318,8 @@
   // v0.47.0 — "Rank #3 on Expert!" / "Rank #3 on Casual Expert!"
   function lbRankText(rank, tier, board) {
     if (rank == null) return '🏆 Score submitted';
-    return `🏆 Rank #${rank} on ${board === 'casual' ? 'Casual ' : ''}${DIFFICULTIES[tier].name}!`;
+    const prefix = sideRecords[board] ? LB_BOARD_LABEL[board] + ' ' : '';
+    return `🏆 Rank #${rank} on ${prefix}${DIFFICULTIES[tier].name}!`;
   }
   // v0.47.1 — a run can go to more than one board (a 2× coins run goes to
   // both), so submitting works on a list. Accepted boards are marked here,
@@ -7962,7 +8346,7 @@
     }
     return results.map((r, i) => lbSubmissionAccepted(r)
       ? lbRankText(r.rank, tier, boards[i])
-      : `🏆 ${boards[i] === 'casual' ? 'Casual' : 'Competitive'}: not submitted`).join('\n');
+      : `🏆 ${LB_BOARD_LABEL[boards[i]]}: not submitted`).join('\n');
   }
   function handleLeaderboardOnGameOver(tier, score, asteroids, boards) {
     const gen = ++lbResultGen;
@@ -8838,6 +9222,7 @@
     tierBadge.classList.add('hud-hidden');
     // Also clear lingering play-state objects for a clean menu view
     asteroids = [];
+    resetRealms(false); // v0.48.0 — the menu floats in Deep Space
     powerups = [];
     coins = [];
     popups = [];
@@ -9218,7 +9603,9 @@
   let continueReadyAt = 0;
 
   function canOfferContinue() {
-    return AD_REWARDS_AVAILABLE && !tutorialActive && !continuedFrom
+    // v0.48.0 — not in Realms: a continued run goes to the casual board,
+    // which ranks Classic scores.
+    return AD_REWARDS_AVAILABLE && !tutorialActive && !continuedFrom && !realmsRun
         && pairsPassed >= CONTINUE_MIN_PAIRS;
   }
   function offerContinue() {
@@ -9233,7 +9620,7 @@
       continueWarn.style.display = atStake ? '' : 'none';
       if (atStake) {
         continueWarn.textContent =
-          `Your ${score.toLocaleString()} would be a new competitive score. Continuing gives that up.`;
+          `Your ${score.toLocaleString()} would be a new best on the Classic leaderboard. Continuing gives that up.`;
       }
       continueReadyAt = performance.now() + CONTINUE_TAP_GUARD_MS;
       showOverlay(continueScreen);
@@ -9354,8 +9741,9 @@
     // is what competitive bests, the Master unlock, ✦ and lifetime coins
     // read from here on. See the WATCH AN AD TO CONTINUE block.
     const earned = continuedFrom || { score, pairsPassed, runCoins };
-    let scoreIsNewBest = earned.score > (bestScoreByTier[tierId] || 0);
-    let roundIsNewBest = earned.pairsPassed > (bestAsteroidsByTier[tierId] || 0);
+    // v0.48.0 — Realms runs never touch the Classic bests.
+    let scoreIsNewBest = !realmsRun && earned.score > (bestScoreByTier[tierId] || 0);
+    let roundIsNewBest = !realmsRun && earned.pairsPassed > (bestAsteroidsByTier[tierId] || 0);
     if (scoreIsNewBest) {
       bestScoreByTier[tierId] = earned.score;
       saveBestScoreByTier();
@@ -9368,14 +9756,17 @@
     // those are what its results screen shows.
     let shownBestScore = bestScoreByTier[tierId] || 0;
     let shownBestRound = bestAsteroidsByTier[tierId] || 0;
-    if (continuedFrom) {
-      scoreIsNewBest = score > (casual.score[tierId] || 0);
-      roundIsNewBest = pairsPassed > (casual.asteroids[tierId] || 0);
-      if (scoreIsNewBest) casual.score[tierId] = score;
-      if (roundIsNewBest) casual.asteroids[tierId] = pairsPassed;
-      if (scoreIsNewBest || roundIsNewBest) saveCasualRecords();
-      shownBestScore = casual.score[tierId];
-      shownBestRound = casual.asteroids[tierId];
+    // v0.48.0 — likewise a Realms run, against Realms bests.
+    const sideBoard = continuedFrom ? 'casual' : realmsRun ? 'realms' : null;
+    if (sideBoard) {
+      const side = sideRecords[sideBoard];
+      scoreIsNewBest = score > (side.score[tierId] || 0);
+      roundIsNewBest = pairsPassed > (side.asteroids[tierId] || 0);
+      if (scoreIsNewBest) side.score[tierId] = score;
+      if (roundIsNewBest) side.asteroids[tierId] = pairsPassed;
+      if (scoreIsNewBest || roundIsNewBest) saveSideRecords(sideBoard);
+      shownBestScore = side.score[tierId] || 0;
+      shownBestRound = side.asteroids[tierId] || 0;
     }
     // v0.47.1 — a run flown with 2× coins also counts on the casual board.
     // It stays competitive too: the doubler pays the wallet and can't touch
@@ -9384,10 +9775,11 @@
     // later continued run isn't called a new best below this one. Read here,
     // before banking spends the charge.
     const flownWithDoubler = coinDoublerActive();
-    if (flownWithDoubler && !continuedFrom) {
+    if (flownWithDoubler && !sideBoard) {
+      const casual = sideRecords.casual;
       casual.score[tierId] = Math.max(casual.score[tierId] || 0, score);
       casual.asteroids[tierId] = Math.max(casual.asteroids[tierId] || 0, pairsPassed);
-      saveCasualRecords();
+      saveSideRecords('casual');
     }
 
     // === Master unlock check ===
@@ -9470,7 +9862,8 @@
     // v0.47.0 — a continued run goes to the casual board and nowhere else.
     // v0.47.1 — a 2× coins run goes to both. Each board keeps its own "only
     // if it improves" rule, so a run can be news on one and not the other.
-    const boards = (continuedFrom ? ['casual']
+    // v0.48.0 — a Realms run goes to the Realms board only, 2× coins or not.
+    const boards = (sideBoard ? [sideBoard]
       : flownWithDoubler ? ['competitive', 'casual']
       : ['competitive']).filter(b => score > bestSubmitted(tierId, b));
     if (boards.length) {
@@ -9515,6 +9908,7 @@
       // window; without this guard the overlay would pop up over the menu.
       if (state !== STATE.DEAD) return;
       showOverlay(gameOverScreen);
+      tierBadge.classList.add('hud-hidden'); // v0.48.0 — the results pill says the same, in the same corner
       // Flash the NEW BEST! badges AFTER the overlay is visible so the
       // pop animation reads clearly. Extra delay per badge so the two
       // (if both are new bests) stagger nicely.
@@ -9885,17 +10279,14 @@
     for (const a of asteroids) {
       if (!a.top) continue;
       // Same gate as physics: pair must be ahead-ish of rocket and in range.
-      const rightEdge = a.x + a.w;
+      const rightEdge = pairRight(a); // v0.48.0
       if (rightEdge < rocket.x - 20) continue;
       const dx = (a.x + a.w / 2) - rocket.x;
       if (dx > range) continue;
-      // Find partner to compute gap center
-      let partner = null;
-      for (const b of asteroids) {
-        if (!b.top && b.x === a.x) { partner = b; break; }
-      }
-      if (!partner) continue;
-      const gapCenter = (a.h + partner.y) / 2;
+      // v0.48.0 — openingOf(): same answer as the physics above uses
+      const opening = openingOf(a);
+      if (!opening) continue;
+      const gapCenter = (opening.top + opening.bottom) / 2;
       // Line fades at its near end (toward rocket) and far end (past pair)
       // so the guidance "focuses in" on the gap rather than slashing the
       // whole screen. Draw as a short gradient bar 3px tall.
@@ -10260,7 +10651,7 @@
       for (const a of asteroids) {
         if (!a.top) continue;
         // Ignore pairs already fully behind the rocket
-        const rightEdge = a.x + a.w;
+        const rightEdge = pairRight(a); // v0.48.0
         if (rightEdge < rocket.x - 20) continue;
         // Distance from rocket to pair center on x
         const dx = (a.x + a.w / 2) - rocket.x;
@@ -10272,15 +10663,11 @@
         }
       }
       if (bestPair) {
-        // Find the matching bottom asteroid (same x). Pairs spawn adjacent
-        // in the array, but linear scan is safe either way — short array.
-        let partner = null;
-        for (const a of asteroids) {
-          if (!a.top && a.x === bestPair.x) { partner = a; break; }
-        }
-        if (partner) {
-          const gapTop = bestPair.h;        // bottom edge of top asteroid
-          const gapBot = partner.y;         // top edge of bottom asteroid
+        // v0.48.0 — via openingOf(), which knows Realms gates too.
+        const opening = openingOf(bestPair);
+        if (opening) {
+          const gapTop = opening.top;       // bottom edge of top asteroid
+          const gapBot = opening.bottom;    // top edge of bottom asteroid
           const gapCenter = (gapTop + gapBot) / 2;
           const gapHalf = (gapBot - gapTop) / 2;
           const dy = gapCenter - rocket.y;  // positive → center is below us
@@ -10313,12 +10700,17 @@
 
     nextAsteroidX -= scroll;
     if (nextAsteroidX < BASE_W) {
-      spawnAsteroidPair(BASE_W + 30);
-      nextAsteroidX = BASE_W + 170 + Math.random() * 30;
+      if (realmsRun) {
+        spawnRealmStep(BASE_W + 30); // v0.48.0 — sets nextAsteroidX itself
+      } else {
+        spawnAsteroidPair(BASE_W + 30);
+        nextAsteroidX = BASE_W + 170 + Math.random() * 30;
+      }
     }
 
     for (const a of asteroids) a.x -= scroll;
     for (const p of powerups) p.x -= scroll;
+    if (realmsRun) updateRealms(scroll, sdt); // v0.48.0
     for (const c of coins) {
       c.x -= scroll;
       // === Nova homing ===
@@ -10390,7 +10782,7 @@
     // dominant earner but this gives a steady baseline.
     const diff = getDifficulty();
     for (const a of asteroids) {
-      if (!a.passed && a.top && a.x + a.w < rocket.x) {
+      if (!a.passed && a.top && pairRight(a) < rocket.x) { // v0.48.0 — pairRight()
         a.passed = true;
         pairsPassed++;
         if (pairsPassed % diff.pairsPerPoint === 0) {
@@ -10422,12 +10814,18 @@
         // Master sparse). Random ±20% wobble so they don't feel metronomic.
         if (pairsPassed >= nextPowerupPair) {
           const upcoming = asteroids.filter(x => x.top && !x.passed && x.x > rocket.x + 40);
+          // v0.48.0 — nothing ahead but a portal: keep the powerup for the
+          // first gate of the next realm instead of losing it.
+          if (realmsRun && upcoming.length === 0) continue;
           if (upcoming.length > 0) {
             const top = upcoming[0];
-            const bottom = asteroids.find(b => !b.top && Math.abs(b.x - top.x) < 5);
-            if (bottom) {
-              const midY = (top.h + bottom.y) / 2;
-              spawnPowerup(top.x + top.w / 2, midY);
+            const opening = openingOf(top); // v0.48.0
+            if (opening) {
+              const had = powerups.length;
+              spawnPowerup(top.gate ? top.gate.x + top.gate.right / 2 : top.x + top.w / 2,
+                           (opening.top + opening.bottom) / 2);
+              // Rides a moving gate, like the coins do.
+              if (top.gate && powerups.length > had) powerups[had].gate = top.gate;
             }
           }
           // v0.35.0 — via the getter so Master Assist T3 tightens the
@@ -10834,27 +11232,22 @@
       ctx.translate(sx, sy);
     }
 
-    ctx.fillStyle = '#05060f';
-    ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
-
-    // v0.46.0 — the nebula's parameters never change, so build the gradient
-    // once instead of allocating a new one every frame (gradients are in
-    // user space, so the resize() transform doesn't invalidate it).
-    if (!nebulaGradient) {
-      nebulaGradient = ctx.createRadialGradient(BASE_W * 0.3, BASE_H * 0.3, 20, BASE_W * 0.3, BASE_H * 0.3, 400);
-      nebulaGradient.addColorStop(0, 'rgba(90, 40, 140, 0.35)');
-      nebulaGradient.addColorStop(1, 'rgba(90, 40, 140, 0)');
-    }
-    ctx.fillStyle = nebulaGradient;
-    ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
-
     // v0.46.0 — the backdrop holds still while the world is frozen. PAUSED
     // and TUTORIAL_INFO skip all logic so the scene "renders exactly as it
     // froze", but the stars and planets scroll inside their draw functions,
     // so they kept drifting behind the pause scrim and the lesson cards.
     const bgDt = (state === STATE.PAUSED || state === STATE.TUTORIAL_INFO || state === STATE.CONTINUE) ? 0 : dt;
-    drawPlanets(bgDt);
-    drawStars(bgDt);
+    // v0.48.0 — the space backdrop moved into BACKDROPS next to the other
+    // realms'. These are visual clocks, so they run on bgDt like the rest of
+    // the scenery (and the wipe still finishes if the rocket crashes mid-way).
+    bgScroll += bgDt * (state === STATE.PLAY ? getFocusTimescale() : 1);
+    if (realmWipeMs > 0) {
+      realmWipeMs = Math.max(0, realmWipeMs - bgDt * (1000 / 60));
+      if (realmWipeMs === 0) clearSightings(); // they belonged to the old world
+    }
+    if (state === STATE.PLAY) realmBannerMs = Math.max(0, realmBannerMs - bgDt * (1000 / 60));
+    updateSightings(bgDt);
+    inEachRealm(bgDt, drawBackdrop);
     // Hyperfocus: draw cyan halos around asteroids and coins BEFORE their
     // bodies render, so the silhouette glow reads as "these are the objects
     // to track." Gentle pulse keeps it feeling alive without distracting.
@@ -10876,7 +11269,9 @@
       }
       ctx.lineWidth = 1;
     }
-    for (const a of asteroids) drawAsteroid(a);
+    drawRealmBanner(); // v0.48.0 — behind everything playable: it must never hide the rocket
+    for (const a of asteroids) drawObstacle(a); // v0.48.0 — by realm
+    drawPortals();
     // v0.18.0 — Guidance System shimmer. Horizontal cyan line at each
     // upcoming gap's vertical center, showing where the force is pulling
     // the rocket. Only renders during active Hyperfocus when the Guidance
@@ -10954,8 +11349,629 @@
       ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
     }
 
-    drawGround(); // v0.47.0 — last, so it covers whatever falls past the floor
+    // v0.47.0 — last, so it covers whatever falls past the floor
+    inEachRealm(0, drawGround); // v0.48.0 — each realm has its own
 
+    ctx.restore();
+  }
+
+  // ======================================================================
+  // v0.48.0 — SIGHTINGS
+  // ======================================================================
+  // Little things to notice: a rover trundling over the ground, a saucer
+  // crossing the sky. Every mode, menu included. Scenery only — nothing here
+  // is ever read by gameplay code. Three rules keep it that way for the
+  // player's eyes too:
+  //   - sky sightings are dim, small, and drawn behind everything playable;
+  //   - ground sightings stay BELOW the kill line, so nothing standing on
+  //     the ground can look like something to dodge;
+  //   - one of each at a time, with several seconds between.
+  // None during the tutorial: a first-timer is still learning what matters.
+  // Timers run on the backdrop clock, so a pause freezes them with the rest.
+  const SIGHT_GROUND_Y = 30;      // baseline below the kill line; art is ≤ 22 tall
+  // Units per frame under their own power, against a ground doing 2.4.
+  const GROUND_OWN_SPEED = { rover: 1.35, hopper: 1.1, crab: 0.8, car: 4.6 };
+  let skySight = null, groundSight = null;
+  let skyWait = 240, groundWait = 150; // frames until the next one
+  let lastSkyKind = '', lastGroundKind = '';
+  let lastGroundScroll = 0;
+  function clearSightings() {
+    skySight = groundSight = null;
+    skyWait = 260; groundWait = 160;
+  }
+  function pickSight(kinds, last) {
+    // [kind, weight] pairs; no immediate repeat unless it's the only one.
+    const pool = kinds.filter(k => k[0] !== last);
+    const from = pool.length ? pool : kinds;
+    let r = Math.random() * from.reduce((s, k) => s + k[1], 0);
+    for (const k of from) { r -= k[1]; if (r < 0) return k[0]; }
+    return from[0][0];
+  }
+  function updateSightings(dt) {
+    // How far the ground moved since last frame (0 on the menu).
+    const ground = Math.max(0, groundScroll - lastGroundScroll);
+    lastGroundScroll = groundScroll;
+    if (dt <= 0) return;
+    if (tutorialActive) { skySight = groundSight = null; return; }
+    const step = dt * (state === STATE.PLAY ? getFocusTimescale() : 1);
+    updateSkySight(step);
+    updateGroundSight(step, ground);
+  }
+  function updateSkySight(step) {
+    const s = skySight;
+    if (s) {
+      s.t += step;
+      s.x += s.vx * step;
+      s.y += s.vy * step;
+      // The saucer sometimes remembers it's late for something.
+      if (s.zips && s.x < BASE_W * 0.4) s.gone = true;
+      if (s.gone) { s.vx += 0.5 * step; s.vy -= 0.16 * step; }
+      if (s.x < -80 || s.y < -80 || (s.gone && s.x > BASE_W + 80)) {
+        skySight = null;
+        skyWait = 840 + Math.random() * 900; // 14-29s
+      }
+      return;
+    }
+    if ((skyWait -= step) > 0 || realmWipeMs > 0) return;
+    let kinds = REALM_LOOKS[realm.id].sky;
+    if (Accessibility.isReducedMotion()) kinds = kinds.filter(k => k[0] !== 'shooting');
+    const kind = lastSkyKind = pickSight(kinds, lastSkyKind);
+    // One that's about to zip off has no business starting on a cow.
+    const zips = kind === 'ufo' && Math.random() < 0.5;
+    skySight = { kind, t: 0, x: BASE_W + 50, y: 70 + Math.random() * 330, vy: 0,
+                 vx: kind === 'ufo' || kind === 'dragon' ? -0.85 : -0.55,
+                 zips, beam: !zips && Math.random() < 0.9 };
+    if (kind === 'shooting') Object.assign(skySight, { y: 30 + Math.random() * 160, vx: -8, vy: 3 });
+  }
+  function updateGroundSight(step, ground) {
+    const s = groundSight;
+    if (s) {
+      s.t += step;
+      s.x += s.own * step - ground;
+      // Left standing on a menu where nothing scrolls? Pack up eventually.
+      if (s.x < -70 || s.x > BASE_W + 70 || s.t > 1600) {
+        groundSight = null;
+        groundWait = 420 + Math.random() * 660; // 7-18s
+      }
+      return;
+    }
+    if ((groundWait -= step) > 0 || realmWipeMs > 0) return;
+    const depth = H - BASE_H, moving = state === STATE.PLAY;
+    // With the ground still, only things that move by themselves.
+    const kinds = REALM_LOOKS[realm.id].ground.filter(k => moving || GROUND_OWN_SPEED[k[0]]);
+    if (depth < SIGHT_GROUND_Y + 4 || !kinds.length) { groundWait = 300; return; }
+    const kind = lastGroundKind = pickSight(kinds, lastGroundKind);
+    // On tall screens some come closer: lower on the ground, and bigger.
+    const near = depth > 120 && Math.random() < 0.5;
+    const scale = near ? 1.45 : 1;
+    const own = (GROUND_OWN_SPEED[kind] || 0) * scale;
+    groundSight = {
+      kind, scale, own, t: 0,
+      // Enter from whichever side it will cross the screen from.
+      x: moving && own < SCROLL ? BASE_W + 60 : -60,
+      y: near ? depth - 14 - Math.random() * 12
+              : SIGHT_GROUND_Y + Math.random() * Math.min(8, depth - SIGHT_GROUND_Y - 4),
+    };
+  }
+
+  const dot = (x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+  const oval = (x, y, rx, ry, rot) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2); ctx.fill(); };
+  const line = (...pts) => { // line(x1, y1, x2, y2, …)
+    ctx.beginPath(); ctx.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  };
+
+  // A 22-unit astronaut centred on 0,0. Shared by the sky and the ground.
+  function drawSpacesuit(wave) {
+    ctx.fillStyle = '#d9dcea';
+    ctx.fillRect(-4, -3, 8, 9);
+    ctx.fillRect(-4, 5, 3, 6); ctx.fillRect(1, 5, 3, 6);
+    ctx.save(); ctx.translate(-4, -1); ctx.rotate(0.4); ctx.fillRect(-5, -1.2, 5, 2.6); ctx.restore();
+    ctx.save(); ctx.translate(4, -1); ctx.rotate(-0.9 + wave); ctx.fillRect(0, -1.2, 6, 2.6); ctx.restore();
+    dot(0, -6.5, 4.6);
+    ctx.fillStyle = '#e0a04a';
+    oval(1, -6.5, 3, 2.6);
+  }
+
+  const SKY_ART = {
+    ufo(t, s) {
+      ctx.translate(0, Math.sin(t / 22) * 5);
+      const lift = 38 - t / 10; // the cow's way still to go
+      if (s.beam && lift > 0) { // beaming up a cow, as they do
+        ctx.save();
+        ctx.globalAlpha *= Math.min(1, lift / 10); // safely aboard: lights out
+        const g = ctx.createLinearGradient(0, 4, 0, 50);
+        g.addColorStop(0, 'rgba(170, 255, 190, 0.4)');
+        g.addColorStop(1, 'rgba(170, 255, 190, 0)');
+        ctx.fillStyle = g;
+        line(-5, 4, 5, 4, 16, 50, -16, 50); ctx.fill();
+        ctx.save();
+        ctx.translate(0, lift);
+        ctx.rotate(Math.sin(t / 30) * 0.5);
+        ctx.fillStyle = '#e8e4dc';
+        ctx.fillRect(-6, -3, 11, 6); ctx.fillRect(4, -5, 4, 4);
+        ctx.fillRect(-5, 3, 1.6, 3); ctx.fillRect(2.5, 3, 1.6, 3);
+        ctx.fillStyle = '#3a3238';
+        ctx.fillRect(-3, -3, 3, 3); ctx.fillRect(1.5, 0, 2.5, 2);
+        ctx.restore();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#9fd8e8';
+      ctx.beginPath(); ctx.arc(0, -2, 7, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = '#7c86a8';
+      oval(0, 0, 17, 5);
+      for (let i = -1; i <= 1; i++) {
+        ctx.fillStyle = Math.floor(t / 14 + i + 3) % 3 === 0 ? '#ffe08a' : '#5a6284';
+        dot(i * 9, 1.4, 1.6);
+      }
+    },
+    shooting() {
+      const g = ctx.createLinearGradient(0, 0, 60, -22);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      g.addColorStop(1, 'rgba(160, 190, 255, 0)');
+      ctx.strokeStyle = g; ctx.lineWidth = 1.8;
+      line(0, 0, 60, -22); ctx.stroke();
+    },
+    satellite(t) {
+      ctx.rotate(0.4 + t / 260);
+      ctx.fillStyle = '#4a6aa8';
+      ctx.fillRect(-19, -4, 12, 8); ctx.fillRect(7, -4, 12, 8);
+      ctx.strokeStyle = '#20304f'; ctx.lineWidth = 0.8;
+      for (const x of [-15, -11, 11, 15]) { line(x, -4, x, 4); ctx.stroke(); }
+      ctx.fillStyle = '#b9bccb';
+      ctx.fillRect(-5, -5, 10, 10); ctx.fillRect(-8, -1, 16, 2);
+      ctx.fillStyle = t % 60 < 10 ? '#ff5a5a' : '#5a3a44';
+      dot(0, -7, 1.8);
+    },
+    astronaut(t) {
+      ctx.rotate(Math.sin(t / 130) * 0.9);
+      drawSpacesuit(Math.sin(t / 12) * 0.5);
+    },
+    teapot(t) { // Russell's. Nobody can prove it isn't there.
+      ctx.rotate(t / 180);
+      ctx.fillStyle = ctx.strokeStyle = '#d8cfe6';
+      oval(0, 0, 9, 7);
+      dot(0, -8, 1.8);
+      line(-7, 2, -15, -6, -13, -7, -6, -2); ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(9.5, -0.5, 4, -1.4, 1.5); ctx.stroke();
+    },
+    whale(t) {
+      ctx.globalAlpha = 0.34;
+      ctx.translate(0, Math.sin(t / 50) * 8);
+      const fluke = Math.sin(t / 18) * 5;
+      ctx.fillStyle = '#7fc8d8';
+      ctx.beginPath(); ctx.moveTo(-44, 2);
+      ctx.bezierCurveTo(-40, -22, 10, -24, 44, -4);
+      ctx.lineTo(60, -14 + fluke); ctx.lineTo(54, 0); ctx.lineTo(62, 10 + fluke); ctx.lineTo(42, 4);
+      ctx.bezierCurveTo(14, 20, -34, 20, -44, 2); ctx.fill();
+      ctx.fillStyle = '#04303c';
+      dot(-30, -2, 1.8);
+    },
+    dragon(t) {
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = '#7a3122'; // lit from below; black was lost on this sky
+      const bodyY = (i) => Math.sin(t / 14 - i * 0.55) * 9;
+      ctx.beginPath(); // one path, so the overlaps don't show
+      for (let i = 0; i <= 11; i += 0.25) {
+        ctx.moveTo(i * 7, bodyY(i));
+        ctx.arc(i * 7, bodyY(i), 5.5 - i * 0.38, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      const flap = Math.sin(t / 9) * 14;
+      line(16, bodyY(3), 30, bodyY(3) - 12 - flap, 38, bodyY(3)); ctx.fill();
+      ctx.fillStyle = '#ffb04a';
+      dot(-2, bodyY(0) - 1.5, 1.2);
+    },
+  };
+  function drawSkySight() {
+    if (!skySight) return;
+    ctx.save();
+    ctx.translate(skySight.x, skySight.y);
+    ctx.globalAlpha = 0.62;
+    SKY_ART[skySight.kind](skySight.t, skySight);
+    ctx.restore();
+  }
+
+  // Drawn standing on 0,0.
+  const GROUND_ART = {
+    rover(t) {
+      const bump = Math.sin(t / 7) * 0.6;
+      ctx.fillStyle = '#b8bccd'; ctx.fillRect(-13, -10 + bump, 22, 4);
+      ctx.fillStyle = '#4a6aa8'; ctx.fillRect(-14, -12.5 + bump, 14, 2);  // solar deck
+      ctx.fillStyle = '#b8bccd'; ctx.fillRect(5.4, -18 + bump, 1.3, 8);   // mast
+      ctx.fillStyle = '#d9dcea'; ctx.fillRect(3.5, -20.5 + bump, 7, 3.6); // camera head
+      ctx.fillStyle = '#6af0ff'; ctx.fillRect(8.6, -19.6 + bump, 1.9, 1.9);
+      ctx.strokeStyle = '#8a84a0'; ctx.lineWidth = 1;
+      const c = Math.cos(t / 6) * 2.4, s = Math.sin(t / 6) * 2.4;
+      for (const x of [-10, -2, 6]) {
+        ctx.fillStyle = '#161222'; dot(x, -3.4, 3.4);
+        line(x - c, -3.4 - s, x + c, -3.4 + s); ctx.stroke();
+      }
+    },
+    hopper(t) { // moon-walking in long slow bounds
+      ctx.translate(0, -8 - Math.abs(Math.sin(t / 20)) * 3);
+      ctx.scale(0.72, 0.72);
+      drawSpacesuit(Math.sin(t / 9) * 0.6);
+    },
+    flag() {
+      ctx.fillStyle = '#c9ccdc'; ctx.fillRect(-0.6, -20, 1.3, 20);
+      ctx.fillStyle = '#ff5a8a'; ctx.fillRect(0.6, -20, 13, 8);
+      ctx.fillStyle = '#ffffff'; line(4, -14, 7, -18.6, 10, -14); ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)'; // footprints
+      for (let i = 0; i < 5; i++) ctx.fillRect(-8 - i * 6, (i % 2) * 2.4, 3, 1.4);
+    },
+    alien(t) { // up out of its crater, a wave, and gone
+      const up = Math.max(0, Math.min(1, Math.sin(Math.min(Math.PI, t / 46)) * 1.6));
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      oval(0, 0, 12, 4);
+      ctx.beginPath(); ctx.rect(-16, -22, 32, 22); ctx.clip();
+      ctx.translate(0, (1 - up) * 20);
+      ctx.fillStyle = '#7fd88a';
+      ctx.fillRect(-3, -8, 6, 10);
+      oval(0, -12, 6.5, 5.5);
+      ctx.save(); ctx.translate(3, -5); ctx.rotate(-0.9 + Math.sin(t / 5) * 0.4); ctx.fillRect(0, -1, 8, 2); ctx.restore();
+      ctx.fillStyle = '#101820';
+      oval(-2.5, -12, 1.6, 2.3, 0.3); oval(2.5, -12, 1.6, 2.3, -0.3);
+    },
+    base(t) {
+      ctx.fillStyle = '#6f7690';
+      ctx.beginPath(); ctx.arc(-6, 0, 13, Math.PI, 0); ctx.fill();
+      ctx.beginPath(); ctx.arc(13, 0, 8, Math.PI, 0); ctx.fill();
+      ctx.fillRect(-6.5, -19, 1, 7);
+      ctx.fillStyle = '#ffd98a';
+      ctx.fillRect(-12, -6, 3, 3); ctx.fillRect(-6, -6, 3, 3); ctx.fillRect(11, -4.5, 3, 2.6);
+      ctx.fillStyle = t % 50 < 14 ? '#ff5a5a' : '#5a3a44';
+      dot(-6, -20, 1.5);
+    },
+    crab(t) {
+      ctx.translate(Math.sin(t / 4) * 0.8, 0);
+      ctx.fillStyle = ctx.strokeStyle = '#e8795a'; ctx.lineWidth = 1.3;
+      oval(0, -5, 7, 4.2);
+      for (const d of [-1, 1]) {
+        for (let i = 0; i < 3; i++) { line(d * (3 + i * 1.6), -4, d * (6 + i * 2.4), Math.sin(t / 3 + i * 2) * 0.9); ctx.stroke(); }
+        dot(d * 9.5, -9 - Math.sin(t / 16) * 1.5, 2.6);
+        line(d * 6, -6, d * 9, -8); ctx.stroke();
+        line(d * 2, -8, d * 2.4, -11.5); ctx.stroke();
+      }
+    },
+    car() {
+      const g = ctx.createLinearGradient(-60, 0, -14, 0);
+      g.addColorStop(0, 'rgba(255, 60, 120, 0)'); g.addColorStop(1, 'rgba(255, 60, 120, 0.7)');
+      ctx.fillStyle = g; ctx.fillRect(-60, -6.5, 46, 2);
+      ctx.fillStyle = '#1c0f33'; ctx.strokeStyle = '#6af0ff'; ctx.lineWidth = 1;
+      line(-15, -4, -14, -9, -5, -13, 4, -13, 16, -7, 16, -4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(106, 240, 255, 0.5)'; ctx.fillRect(-15, -2.4, 31, 1.4);
+    },
+  };
+  function drawGroundSight() {
+    if (!groundSight) return;
+    const s = groundSight;
+    ctx.save();
+    ctx.translate(s.x, BASE_H + s.y);
+    ctx.scale(s.scale, s.scale);
+    // Fades over its last second, for the ones that pack up on the menu.
+    ctx.globalAlpha = 0.85 * Math.max(0, Math.min(1, (1600 - s.t) / 60));
+    GROUND_ART[s.kind](s.t);
+    ctx.restore();
+  }
+
+  // ======================================================================
+  // v0.48.0 — REALM LOOKS
+  // ======================================================================
+  // Backdrops are deliberately dark and low-contrast: gates, coins and
+  // powerups have to stay the brightest things on screen in every world.
+  // Repeating scenery is generated from an index (hash01) rather than stored,
+  // so it scrolls forever with nothing to allocate or recycle.
+  // `sky` / `ground` are the [sighting, weight] lists for that world.
+  const REALM_LOOKS = {
+    space:   { sky: [['ufo', 5], ['shooting', 4], ['satellite', 3], ['astronaut', 2], ['teapot', 0.4]],
+               ground: [['rover', 5], ['alien', 3], ['flag', 2], ['hopper', 3], ['base', 2]],
+               soil: ['#2b2140', '#0c0914'], shatter: ['#7a6a8c', '#4a3a5c', '#3a2a4c', '#9a8aac'] },
+    crystal: { sky: [['ufo', 3], ['astronaut', 2], ['shooting', 2]],
+               ground: [['rover', 3], ['alien', 3], ['hopper', 2]],
+               soil: ['#1c4a6a', '#07121f'], shatter: ['#a8f4ff', '#5ac0e8', '#7a8af0', '#e8fdff'] },
+    neon:    { sky: [['ufo', 3], ['satellite', 2]],
+               ground: [['car', 5], ['rover', 1]],
+               soil: ['#34105a', '#0d0418'], shatter: ['#ff7ade', '#6af0ff', '#ffffff', '#b04ad8'] },
+    reef:    { sky: [['whale', 4], ['astronaut', 1]],
+               ground: [['crab', 5], ['rover', 1]],
+               soil: ['#5a5440', '#14201f'], shatter: ['#ff8fa8', '#ffc49a', '#5affc0', '#d86a9a'] },
+    ember:   { sky: [['dragon', 4], ['ufo', 1]],
+               ground: [['rover', 3], ['alien', 2], ['flag', 1]],
+               soil: ['#48190f', '#120404'], shatter: ['#ff9a4a', '#5a2a20', '#ffd08a', '#2a1210'] },
+  };
+
+  // Stable pseudo-random 0..1 for integer i and channel k.
+  function hash01(i, k) {
+    const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+  let bgScroll = 0; // distance the generated scenery has drifted
+  const skyCache = {}; // vertical gradients, built once each (see nebulaGradient)
+  function fillSky(id, stops) {
+    if (!skyCache[id]) {
+      skyCache[id] = ctx.createLinearGradient(0, 0, 0, BASE_H);
+      for (const [at, color] of stops) skyCache[id].addColorStop(at, color);
+    }
+    ctx.fillStyle = skyCache[id];
+    ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
+  }
+  // Calls fn(i, x) for every repeat of a `step`-wide strip that is on screen.
+  function eachTile(step, offset, pad, fn) {
+    for (let i = Math.floor((offset - pad) / step); i * step - offset < BASE_W + pad; i++) fn(i, i * step - offset);
+  }
+  // Wrap a drifting x back into view.
+  function wrapX(x) { return ((x % 400) + 400) % 400 - 20; }
+
+  const BACKDROPS = {
+    space(dt) {
+      ctx.fillStyle = '#05060f';
+      ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
+      // v0.46.0 — the nebula's parameters never change, so build the gradient
+      // once instead of allocating a new one every frame (gradients are in
+      // user space, so the resize() transform doesn't invalidate it).
+      if (!nebulaGradient) {
+        nebulaGradient = ctx.createRadialGradient(BASE_W * 0.3, BASE_H * 0.3, 20, BASE_W * 0.3, BASE_H * 0.3, 400);
+        nebulaGradient.addColorStop(0, 'rgba(90, 40, 140, 0.35)');
+        nebulaGradient.addColorStop(1, 'rgba(90, 40, 140, 0)');
+      }
+      ctx.fillStyle = nebulaGradient;
+      ctx.fillRect(-20, -20, BASE_W + 40, BASE_H + 40);
+      drawPlanets(dt);
+    },
+    crystal() { // the cavern: faint spires from floor and ceiling, two depths
+      fillSky('crystal', [[0, '#062238'], [0.55, '#0e1f4c'], [1, '#1b0f3c']]);
+      for (const [step, speed, len, col] of [[84, 0.25, 190, 'rgba(60, 130, 190, 0.17)'], [118, 0.5, 120, 'rgba(130, 100, 220, 0.17)']]) {
+        ctx.fillStyle = col;
+        eachTile(step, bgScroll * speed, 60, (i, x) => {
+          const h = len * (0.45 + 0.75 * hash01(i, step)), w = 11 + 15 * hash01(i, 2), lean = (hash01(i, 4) - 0.5) * 50;
+          if (hash01(i, 3) < 0.5) line(x - w, BASE_H + 20, x + lean, BASE_H - h, x + w, BASE_H + 20);
+          else line(x - w, -20, x + lean, h, x + w, -20);
+          ctx.fill();
+        });
+      }
+    },
+    neon(dt) {
+      const horizon = 430;
+      fillSky('neon', [[0, '#0a0420'], [0.5, '#260a4a'], [0.71, '#5c1460'], [1, '#5c1460']]);
+      drawStars(dt);
+      ctx.fillStyle = '#14061f'; // the floor, over any stars below the horizon
+      ctx.fillRect(-20, horizon, BASE_W + 40, BASE_H - horizon + 20);
+      // The sun: sliced, as tradition demands.
+      if (!skyCache.sun) {
+        skyCache.sun = ctx.createLinearGradient(0, horizon - 110, 0, horizon);
+        skyCache.sun.addColorStop(0, 'rgba(255, 190, 90, 0.5)');
+        skyCache.sun.addColorStop(1, 'rgba(255, 50, 130, 0.5)');
+      }
+      ctx.save();
+      ctx.beginPath();
+      for (let y = horizon - 121; y < horizon; y += 11) ctx.rect(150, y, 200, 11 - Math.max(0, (y - horizon + 85) / 14));
+      ctx.clip();
+      ctx.fillStyle = skyCache.sun;
+      dot(250, horizon - 30, 76);
+      ctx.restore();
+      ctx.fillStyle = '#16082c'; // skyline
+      eachTile(26, bgScroll * 0.2, 30, (i, x) => {
+        const h = 18 + 62 * hash01(i, 5) * hash01(i, 6);
+        ctx.fillRect(x, horizon - h, 24, h + 1);
+      });
+      ctx.strokeStyle = 'rgba(255, 90, 209, 0.2)'; // the grid itself
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let j = 0; j <= 7; j++) {
+        const y = horizon + (BASE_H - horizon) * (j / 7) * (j / 7);
+        ctx.moveTo(-20, y); ctx.lineTo(BASE_W + 20, y);
+      }
+      const off = (bgScroll * 1.6) % 60;
+      for (let x = -600 - off; x < 960; x += 60) {
+        ctx.moveTo(180 + (x - 180) * 0.2, horizon); ctx.lineTo(x, BASE_H);
+      }
+      ctx.stroke();
+    },
+    reef() {
+      fillSky('reef', [[0, '#0a4a5e'], [0.45, '#06303f'], [1, '#031a24']]);
+      ctx.fillStyle = 'rgba(160, 255, 240, 0.045)'; // light from the surface
+      for (let i = 0; i < 4; i++) {
+        const x = 30 + i * 95 + Math.sin(bgScroll / 140 + i * 1.7) * 26;
+        line(x, -20, x + 34, -20, x - 30, BASE_H, x - 120, BASE_H); ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(20, 110, 100, 0.4)'; // kelp
+      ctx.lineCap = 'round';
+      eachTile(58, bgScroll * 0.45, 40, (i, x) => {
+        const h = 70 + 150 * hash01(i, 7), sway = Math.sin(bgScroll / 60 + i) * 14;
+        ctx.lineWidth = 4 + 5 * hash01(i, 8);
+        ctx.beginPath(); ctx.moveTo(x, BASE_H + 10);
+        ctx.bezierCurveTo(x + sway, BASE_H - h * 0.35, x - sway, BASE_H - h * 0.7, x + sway * 1.4, BASE_H - h);
+        ctx.stroke();
+      });
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = 'rgba(190, 255, 250, 0.28)'; // bubbles
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 20; i++) {
+        const z = 0.4 + 0.6 * hash01(i, 9), span = BASE_H + 40;
+        const y = span - (hash01(i, 10) * span + bgScroll * z) % span - 20;
+        const x = wrapX(hash01(i, 11) * 400 - bgScroll * z * 0.5) + Math.sin(y / 24 + i) * 4;
+        ctx.beginPath(); ctx.arc(x, y, 1.2 + 2.6 * z, 0, Math.PI * 2); ctx.stroke();
+      }
+    },
+    ember() {
+      fillSky('ember', [[0, '#16060a'], [0.6, '#3a0f10'], [1, '#62210f']]);
+      ctx.fillStyle = '#2c0e12'; // a cracked moon, close by
+      dot(255, 140, 66);
+      ctx.strokeStyle = 'rgba(255, 110, 40, 0.35)'; ctx.lineWidth = 2;
+      line(206, 108, 236, 128, 244, 160, 282, 176); ctx.stroke();
+      line(236, 128, 270, 110, 300, 122); ctx.stroke();
+      for (const [step, speed, base, col] of [[170, 0.18, 190, '#2a0b0e'], [120, 0.4, 110, '#1c070a']]) { // volcanoes
+        eachTile(step, bgScroll * speed, step, (i, x) => {
+          const h = base * (0.6 + 0.6 * hash01(i, step)), w = step * 0.85;
+          ctx.fillStyle = col;
+          line(x - w, BASE_H + 10, x - 12, BASE_H - h, x + 12, BASE_H - h, x + w, BASE_H + 10); ctx.fill();
+          ctx.fillStyle = 'rgba(255, 110, 40, 0.3)';
+          oval(x, BASE_H - h, 12, 3);
+        });
+      }
+      for (let i = 0; i < 26; i++) { // embers on the updraft
+        const z = 0.3 + 0.7 * hash01(i, 12), span = BASE_H + 20;
+        const y = span - (hash01(i, 13) * span + bgScroll * z * 1.3) % span - 10;
+        const x = wrapX(hash01(i, 14) * 400 - bgScroll * z) + Math.sin(y / 30 + i) * 7;
+        ctx.fillStyle = `rgba(255, ${120 + Math.floor(90 * z)}, 60, ${0.2 + 0.35 * z})`;
+        ctx.fillRect(x, y, 1 + 1.4 * z, 1 + 1.4 * z);
+      }
+    },
+  };
+  // While one world is wiping over another both are drawn; the sightings on
+  // screen belong to the one being left.
+  function sightingRealm() { return realmWipeMs > 0 && realmFrom ? realmFrom : realm; }
+  function drawBackdrop(r, dt) {
+    BACKDROPS[r.id](dt);
+    if (r === sightingRealm()) drawSkySight();
+    if (r.id === 'space' || r.id === 'crystal') drawStars(dt);
+  }
+
+  // Draw something for the current world — or, mid-portal, for both, the new
+  // one inside a circle growing out of the rocket. `dt` goes to one of them
+  // only: the stars and planets are shared and must move once per frame.
+  function inEachRealm(dt, fn) {
+    if (realmWipeMs <= 0 || !realmFrom) { fn(realm, dt); return; }
+    fn(realmFrom, dt);
+    const p = 1 - realmWipeMs / REALM_WIPE_MS;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(rocket.x, rocket.y, 12 + 820 * p * p, 0, Math.PI * 2);
+    ctx.clip();
+    fn(realm, 0);
+    ctx.restore();
+  }
+
+  // Gate pieces, by the world they were built in (an old one can still be
+  // leaving the screen when the next world arrives). All of them fill their
+  // collision rectangle right up to the opening.
+  // `end` is the edge at the opening, `d` points from it into the gate, `far`
+  // is the other end, run slightly past the field so shake never shows it.
+  function gateEnds(a) {
+    return a.top ? { end: a.y + a.h, d: -1, far: a.y - 10 } : { end: a.y, d: 1, far: a.y + a.h + 10 };
+  }
+  const GATE_ART = {
+    crystal(a) {
+      const { x, w, h } = a, { end, d, far } = gateEnds(a), s = Math.floor(a.seed);
+      const ridge = x + w * (0.35 + 0.3 * hash01(s, 1));
+      const facet = (col, ...pts) => { ctx.fillStyle = col; line(...pts); ctx.fill(); };
+      facet('#3f9fcf', x, far, x, end + 5 * d, ridge, end, ridge, far); // 5-unit bevel
+      facet('#27619f', ridge, far, ridge, end, x + w, end + 5 * d, x + w, far);
+      facet('#b8f6ff', ridge - 5, far, ridge - 5, end + d, ridge + 2, end, ridge + 2, far);
+      ctx.strokeStyle = '#d4fbff'; ctx.lineWidth = 1.5;
+      line(x, far, x, end + 5 * d, ridge, end, x + w, end + 5 * d, x + w, far); ctx.stroke();
+      ctx.strokeStyle = 'rgba(212, 251, 255, 0.25)';
+      for (let k = 1; k * 52 < h; k++) {
+        const y = end + d * (k * 52 + 14 * hash01(s + k, 2));
+        line(x, y + 12 * d, ridge, y, x + w, y + 16 * d); ctx.stroke();
+      }
+    },
+    neon(a) {
+      const { x, w } = a, { end, d, far } = gateEnds(a);
+      const y = Math.min(end, far), len = Math.abs(far - end);
+      const flick = 0.85 + 0.15 * Math.sin(bgScroll * 0.14 + a.seed);
+      ctx.fillStyle = 'rgba(255, 60, 190, 0.28)';
+      ctx.fillRect(x, y, w, len);
+      for (const at of [0.2, 0.5, 0.8]) {
+        ctx.fillStyle = `rgba(255, 90, 209, ${0.6 * flick})`;
+        ctx.fillRect(x + w * at - 3.5, y, 7, len);
+        ctx.fillStyle = `rgba(255, 235, 250, ${flick})`;
+        ctx.fillRect(x + w * at - 1, y, 2, len);
+      }
+      // Emitter: the solid edge of the opening.
+      ctx.fillStyle = '#1c1038'; ctx.strokeStyle = '#6af0ff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.rect(x - 1, d < 0 ? end - 13 : end + 1, w + 2, 12); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#6af0ff'; ctx.fillRect(x + w / 2 - 6, end + d * 7 - 1, 12, 2);
+    },
+    reef(a) {
+      const { x, w, h } = a, { end, d } = gateEnds(a), s = Math.floor(a.seed);
+      const [body, lite] = s % 2 ? ['#b8743e', '#f2b478'] : ['#b8466e', '#f08aa6'];
+      ctx.fillStyle = body; ctx.strokeStyle = lite; ctx.lineWidth = 2;
+      // Knobbly sides bulging at most 3 units, rounded 9-unit corners.
+      // Spaced from the opening, so they ride with it: sharing them out over
+      // the length made every one jump whenever the count changed. The last
+      // runs off the field.
+      const n = Math.ceil((h + 10) / 34);
+      const at = (i) => end + d * Math.max(9, 34 * i);
+      ctx.beginPath(); ctx.moveTo(x, at(n));
+      for (let i = n; i > 0; i--) ctx.quadraticCurveTo(x - 6, (at(i) + at(i - 1)) / 2, x, at(i - 1));
+      ctx.quadraticCurveTo(x, end, x + 9, end);
+      ctx.lineTo(x + w - 9, end);
+      ctx.quadraticCurveTo(x + w, end, x + w, at(0));
+      for (let i = 1; i <= n; i++) ctx.quadraticCurveTo(x + w + 6, (at(i) + at(i - 1)) / 2, x + w, at(i));
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = lite; ctx.globalAlpha = 0.75;
+      for (let k = 0; k * 22 < h - 12; k++) dot(x + 9 + (w - 18) * hash01(s + k, 3), end + d * (12 + k * 22), 2 + 2.4 * hash01(s + k, 4));
+    },
+    ember(a) { // also the floating middle rock, which has two ends
+      const { x, w } = a, s = Math.floor(a.seed), c = 5;
+      const y0 = a.y <= 0 ? -10 : a.y, y1 = a.y + a.h >= BASE_H - 1 ? BASE_H + 10 : a.y + a.h;
+      ctx.fillStyle = '#3d2022'; ctx.strokeStyle = '#ff8a3c'; ctx.lineWidth = 2;
+      line(x + c, y0, x + w - c, y0, x + w, y0 + c, x + w, y1 - c, x + w - c, y1, x + c, y1, x, y1 - c, x, y0 + c);
+      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)'; ctx.fillRect(x, y0, w * 0.35, y1 - y0);
+      const glow = 0.65 + 0.35 * Math.sin(bgScroll / 14 + a.seed);
+      ctx.strokeStyle = `rgba(255, ${130 + Math.floor(60 * glow)}, 50, ${0.5 + 0.4 * glow})`; ctx.lineWidth = 2.2;
+      for (let k = 0, y = y0 - 10; y < y1; k++, y += 38) { // lava in the cracks
+        line(x + w * hash01(s + k, 5), y, x + w * (0.25 + 0.5 * hash01(s + k, 6)), y + 19, x + w * hash01(s + k + 1, 5), y + 38);
+        ctx.stroke();
+      }
+    },
+  };
+  function drawObstacle(a) {
+    const art = GATE_ART[a.look];
+    if (!art) { drawAsteroid(a); return; } // Classic, and Deep Space
+    ctx.save();
+    art(a);
+    ctx.restore();
+  }
+
+  // Each portal fills its half of the field, so wherever the rocket is, it is
+  // visibly about to enter one of them.
+  function drawPortals() {
+    if (!portal) return;
+    const spin = portal.t * (Accessibility.isReducedMotion() ? 0.01 : 0.05);
+    const rx = 34, ry = 138;
+    for (let i = 0; i < 2; i++) {
+      const r = REALMS[portal.to[i]];
+      ctx.save();
+      ctx.translate(portal.x, BASE_H * (i ? 0.75 : 0.25));
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, ry);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.18, r.color); g.addColorStop(1, 'rgba(10, 6, 30, 0.9)');
+      ctx.fillStyle = g;
+      oval(0, 0, rx, ry);
+      ctx.strokeStyle = r.color;
+      for (let k = 0; k < 4; k++) { // a solid rim, then arcs swirling inward
+        const f = 1 - k * 0.22, a = spin * (1 + k * 0.4) + k;
+        ctx.globalAlpha = 0.9 - k * 0.16;
+        ctx.lineWidth = k ? 2.5 : 4;
+        ctx.beginPath(); ctx.ellipse(0, 0, rx * f, ry * f, 0, a, a + (k ? 3.6 : Math.PI * 2)); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.rotate(-Math.PI / 2); // the name reads up the side that arrives first
+      ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)'; ctx.lineWidth = 4; ctx.lineJoin = 'round';
+      ctx.strokeText(r.name, 0, -rx - 13);
+      ctx.fillStyle = r.color; ctx.fillText(r.name, 0, -rx - 13);
+      ctx.restore();
+    }
+  }
+
+  // Where you are and what's different about it, for the first seconds.
+  function drawRealmBanner() {
+    if (realmBannerMs <= 0 || !realmsRun || (state !== STATE.PLAY && state !== STATE.PAUSED)) return;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, (REALM_BANNER_MS - realmBannerMs) / 200, realmBannerMs / 500));
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+    ctx.font = 'bold 25px sans-serif'; ctx.lineWidth = 5;
+    ctx.strokeText(realm.name, BASE_W / 2, 150);
+    ctx.fillStyle = realm.color; ctx.fillText(realm.name, BASE_W / 2, 150);
+    ctx.font = 'bold 13px sans-serif'; ctx.lineWidth = 4;
+    ctx.strokeText(realm.hint, BASE_W / 2, 176);
+    ctx.fillStyle = '#e6eaff'; ctx.fillText(realm.hint, BASE_W / 2, 176);
     ctx.restore();
   }
 
@@ -10977,15 +11993,29 @@
     [22, 26, 9], [64, 58, 15], [104, 22, 6], [140, 44, 11], [172, 84, 8], [36, 104, 12], [118, 118, 17],
   ];
   let groundScroll = 0;
-  function drawGround() {
+  function drawGround(r) {
     const depth = H - BASE_H;
     if (depth <= 0.5) return;
     const bottom = H + 20; // past the edge, so screen shake never uncovers it
     const g = ctx.createLinearGradient(0, BASE_H, 0, H);
-    g.addColorStop(0, '#2b2140');
-    g.addColorStop(1, '#0c0914');
+    const soil = REALM_LOOKS[r.id].soil; // v0.48.0
+    g.addColorStop(0, soil[0]);
+    g.addColorStop(1, soil[1]);
     ctx.fillStyle = g;
     ctx.fillRect(-20, BASE_H, BASE_W + 40, bottom - BASE_H);
+    if (r.id === 'space') drawCraters(depth);
+    else drawRealmGround(r.id, depth);
+    // Below the line and in front of the craters, but under the line itself.
+    if (r === sightingRealm()) drawGroundSight();
+    // The kill line. Warm, because everything friendly in this game is cyan.
+    // The same in every realm: it's the one thing that must never be in doubt.
+    ctx.fillStyle = 'rgba(255, 122, 80, 0.16)';
+    ctx.fillRect(-20, BASE_H, BASE_W + 40, 7);
+    // Dimmed on the menu, where it would only be a stripe behind the panels.
+    ctx.fillStyle = state === STATE.MENU ? 'rgba(255, 138, 92, 0.3)' : '#ff8a5c';
+    ctx.fillRect(-20, BASE_H, BASE_W + 40, 2);
+  }
+  function drawCraters(depth) {
     const off = -(groundScroll % GROUND_TILE);
     for (let x = off - GROUND_TILE; x < BASE_W + GROUND_TILE; x += GROUND_TILE) {
       for (const [cx, cy, r] of GROUND_CRATERS) {
@@ -11001,12 +12031,38 @@
         ctx.stroke();
       }
     }
-    // The kill line. Warm, because everything friendly in this game is cyan.
-    ctx.fillStyle = 'rgba(255, 122, 80, 0.16)';
-    ctx.fillRect(-20, BASE_H, BASE_W + 40, 7);
-    // Dimmed on the menu, where it would only be a stripe behind the panels.
-    ctx.fillStyle = state === STATE.MENU ? 'rgba(255, 138, 92, 0.3)' : '#ff8a5c';
-    ctx.fillRect(-20, BASE_H, BASE_W + 40, 2);
+  }
+  // v0.48.0 — the other realms' surfaces. Same scroll as the gates.
+  function drawRealmGround(id, depth) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(-20, BASE_H, BASE_W + 40, depth + 20); ctx.clip();
+    if (id === 'neon') {
+      ctx.strokeStyle = 'rgba(255, 90, 209, 0.4)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let y = 12, step = 12; y < depth; y += step, step *= 1.45) { ctx.moveTo(-20, BASE_H + y); ctx.lineTo(BASE_W + 20, BASE_H + y); }
+      // At the kill line the grid moves exactly as fast as the gates; nearer
+      // the viewer it fans out.
+      for (let x = -600 - (groundScroll % 40); x < 960; x += 40) {
+        ctx.moveTo(x, BASE_H); ctx.lineTo(x + (x - 180) * depth / 170, BASE_H + depth);
+      }
+      ctx.stroke();
+    } else {
+      eachTile(44, groundScroll, 40, (i, x) => {
+        const y = BASE_H + 14 + (depth - 14) * hash01(i, 20), n = hash01(i, 21);
+        if (id === 'crystal') {
+          ctx.fillStyle = 'rgba(150, 235, 255, 0.28)';
+          line(x - 6, y, x - 3 + 4 * n, y - 6 - 5 * n, x + 3, y); ctx.fill();
+          line(x + 1, y, x + 6, y - 3 - 4 * n, x + 9, y); ctx.fill();
+        } else if (id === 'reef') {
+          ctx.strokeStyle = 'rgba(230, 220, 170, 0.16)'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(x - 24, y); ctx.quadraticCurveTo(x - 10, y - 7, x, y); ctx.quadraticCurveTo(x + 10, y + 7, x + 24, y); ctx.stroke();
+        } else { // ember: cracks with light in them
+          ctx.strokeStyle = `rgba(255, 120, 40, ${0.25 + 0.4 * n})`; ctx.lineWidth = 1 + 1.6 * n;
+          line(x - 22, y + 4, x - 8, y - 3, x + 4, y + 3, x + 20, y - 2); ctx.stroke();
+        }
+      });
+    }
+    ctx.restore();
   }
 
   let nebulaGradient = null; // v0.46.0 — built once on first render()
@@ -11087,6 +12143,7 @@
   const revealOnLoad = ngPlusUnlocked() && !ngPlusRevealSeen;
   refreshWalletUI();  // show current banked coins on main menu
   refreshScoreboardUI();  // Phase 2/4B: mystery bar, or ✦ Star meter once unlocked
+  refreshModeUI();             // v0.48.0
   renderDifficultySelector();  // build the 4 tiles (Master locked unless unlocked)
   refreshTutorialCta();  // v0.37.0 — promote the tutorial button until it's done
   refreshAdRewardUI();   // v0.38.0 — coin doubler button (hidden unless enabled)

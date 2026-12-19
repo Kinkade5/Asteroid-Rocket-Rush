@@ -6,7 +6,7 @@
 //        -> { tier, rank, entries }   (rank is 1-based, or null if it missed
 //                                       the board)
 //
-// v0.47.0 — both accept an optional board ("casual" | "competitive"; ?board=
+// v0.47.0 — both accept an optional board ("casual" | "realms" | "competitive"; ?board=
 // on GET, "board" in the POST body). Absent means competitive, which is what
 // every client before v0.47.0 sends.
 //
@@ -31,6 +31,7 @@ const TOP_N = 100;
 function boardKey(board, tier) {
   if (board == null || board === 'competitive') return tier;
   if (board === 'casual') return `casual-${tier}`;
+  if (board === 'realms') return `realms-${tier}`; // v0.48.0 — Realms mode, its own obstacles
   return null;
 }
 

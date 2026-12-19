@@ -1,7 +1,7 @@
 # Rocket Rush
 
 Flappy-style web game: dodge asteroid pairs, collect coins, grab powerups.
-Mobile-first, PWA-enabled. Currently at v0.47.1.
+Mobile-first, PWA-enabled. Currently at v0.48.0.
 Shipping on Google Play as a TWA (`com.astralgamer.rocketrush`) — in closed testing.
 
 Architecture note (v0.24.0): no longer purely single-file — the global
@@ -53,6 +53,8 @@ Inside `index.html`:
 - `MASTER_UPGRADE_DEFS` — NG+ capstones (Stars currency). Gated behind `MASTER_SHOP_AVAILABLE = false` until Phase 4.
 - `Audio` module (IIFE) — localStorage-backed. Exposes `Audio.play.coinGold()` etc.
 - `Accessibility` module (IIFE) — Reduce Motion. Exposes `shakeScale()`, `flashScale()`, `particleScale()`, `sweepScale()`.
+- `REALMS` (rules) + `REALM_LOOKS` / `BACKDROPS` / `GATE_ART` (art) — Realms mode worlds. Adding one = an entry in each.
+- `SKY_ART` / `GROUND_ART` — passing scenery ("sightings"), listed per world in `REALM_LOOKS`.
 - Game loop — `update(dt)` for logic, `render(dt)` for canvas draws. Separate raw dt (rocket physics) from `sdt` (world scroll, which Hyperfocus scales).
 
 ## Save data (localStorage)
@@ -80,8 +82,10 @@ Inside `index.html`:
 | `rocketRushSkillTreeGrandfatheredLive` | v0.46.0 — lines exempt from tree edges; written only when `SKILL_TREE_ENABLED` is true (renamed from `rocketRushSkillTreeGrandfathered`, which playtest loads used to write and is now deleted on sight) |
 | `rocketRushDisplay` | v0.47.0 — `{fillScreen}`; absent until the player touches the switch (default follows orientation) |
 | `rocketRushCasualRecords` | v0.47.0 — `{score, asteroids, submitted}` per tier, for runs that used an ad (continued, or since v0.47.1 flown with 2× coins) |
+| `rocketRushMode` | v0.48.0 — `classic` / `realms`; absent until the player touches the switch (drives the NEW tag) |
+| `rocketRushRealmsRecords` | v0.48.0 — `{score, asteroids, submitted}` per tier, for Realms runs |
 
-## Recent history (v0.18.0 → v0.47.1)
+## Recent history (v0.18.0 → v0.48.0)
 
 1. **v0.18.0**: Rebuilt "Deflection Field" (repulsion) into "Guidance System" (gap centering).
 2. **v0.19.0**: Added velocity damping to fix oscillation.
@@ -1008,6 +1012,44 @@ Inside `index.html`:
       failures, late and stalled results, ground and menus across 15-16 screen
       sizes on main and playtest), plus the v0.47.0 suites (158 + 57). **Not confirmed on a
       phone.**
+38. **v0.48.0**: **Sightings + Realms mode.**
+    - **Sightings**: a rover, a waving alien, a moon-walker, a base or a flag
+      on the ground; a saucer (sometimes with a cow in its beam), satellite,
+      drifting astronaut, shooting star or — rarely — a teapot in the sky.
+      All modes and the menu, not the tutorial. Scenery only: sky ones are
+      dim and behind everything playable, **ground ones never rise above the
+      kill line**, one of each at a time, seconds apart.
+    - **Realms mode** (CLASSIC / REALMS switch on the menu). Every 10 gates
+      two portals fill the screen, upper and lower; the half the rocket is in
+      picks the next world, so a portal can be chosen but not missed. Five
+      worlds, each with its own backdrop, ground and kind of gate: Deep Space
+      (still, the Classic rock), Crystal Caverns (halves offset sideways),
+      Neon Grid (opening glides), Cosmic Reef (opening breathes), Ember World
+      (two openings). Unvisited worlds are offered first.
+    - **Gates are ordinary `asteroids` pieces** with a `gate` reference, so
+      collision, shields and Reactive blasts needed no changes. What did:
+      anything that found a pair's other half by equal `x` now calls
+      `openingOf()`, and anything asking whether a pair is behind the rocket
+      (Guidance, scoring) calls `pairRight()`. **Never read a pair's extent
+      off its top piece**: Crystal's lower spire can trail it by 30 units, and
+      Full Autopilot pulled rockets into that spire until review caught it.
+    - Coins and powerups in an opening carry `.gate` and ride it.
+      `spawnGapCoins()` was lifted out of `spawnAsteroidPair()` unchanged, so
+      both modes pay coins on the same terms.
+    - **Own leaderboard and bests** (`board=realms`, stored as
+      `realms-<tier>`): different obstacles, scores not comparable. Coins,
+      lifetime, the Master unlock and ✦ milestones count as on any run of
+      that tier. A 2×-coins Realms run goes to the Realms board only, and
+      ad-continue isn't offered in Realms. The board tab formerly labelled
+      COMPETITIVE reads CLASSIC (its id is still `competitive`), and the tab
+      row is now always visible.
+    - The wipe into a new world is skipped under Reduce Motion, and so are
+      shooting stars.
+    - Verified in headless Chrome: a seeded Classic run plays out identically
+      to v0.47.1, and a bot hit fewer things in Realms than in Classic on
+      every tier above Beginner (Ember is the easiest world by far, at half
+      the coins; moving openings may feel harder to a person than to a bot).
+      **Not confirmed on a phone.**
 
 Guidance tuning knobs in one block, all single-line edits:
 
