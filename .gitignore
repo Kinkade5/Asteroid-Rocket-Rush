@@ -5,6 +5,9 @@ node_modules/
 # Netlify CLI local state
 .netlify/
 
+# The published copy of the game, made by netlify/build-site.js.
+/dist/
+
 # Claude Code session state and git worktrees — machine-local, never shared.
 .claude/
 

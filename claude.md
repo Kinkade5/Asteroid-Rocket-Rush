@@ -22,7 +22,12 @@ Single-file game. No build step, no framework.
 - **`sw.js`** — Service worker. `CACHE_NAME` must bump on every release.
 - **`manifest.json`** — PWA manifest. Rarely changes.
 
-Deploys via GitHub → Netlify on push to main.
+Deploys via GitHub → Netlify on push to main. **Only the files listed in
+`netlify/build-site.js` are published** (copied to `dist/`). A new image, sound
+or page the game uses must be added there. The deploy and `npm test` both fail
+if they spot one missing, but can't see names put together in code
+(`'sounds/' + name`), srcset lists or names with spaces. The repo itself is
+still public on GitHub.
 
 ## Conventions
 
@@ -60,9 +65,8 @@ extend them: `.tests/README.md`.
   `package.json`: Netlify installs those on every deploy.
 - **Never against the live site.** The suites run the real leaderboard function
   over an in-memory store, and Chrome is started unable to reach other hosts.
-- **The dot in `.tests/` keeps it off the public site.** Netlify publishes the
-  whole repo root but skips dotfiles and dot-folders (checked on a deploy
-  preview). A `/tests/*` 404 rule was tried first and leaked: rules are
+- **Keep things off the public site with the list in `netlify/build-site.js`,
+  not with 404 rules.** A `/tests/*` rule was tried and leaked: rules are
   case-sensitive, file lookup isn't, so `/Tests/README.md` was still served.
 - Two browsers at once is the limit; four caused false failures. A failed suite
   is retried once alone, and a pass on the second try is reported as such.
@@ -822,8 +826,8 @@ Inside `index.html`:
       subject/body, no console errors. **Not confirmed on a phone** — in
       the TWA the link has to hand off from the custom tab to an email app,
       which is the one step a desktop engine can't show.
-    - Companion doc: `play-store-production-application.md` — draft answers
-      for the third application, plus the pre-apply checklist.
+    - Its companion doc, a draft of the production application, was deleted
+      from the repo on 2026-12-23.
 34. **v0.45.0**: **Bug batch from the full-codebase review** (10 reviewers,
     every finding then adversarially re-checked; no high-severity bugs).
     - **Safe-area layout**: the inset padding sat on `html, body` together,

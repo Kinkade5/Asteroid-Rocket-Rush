@@ -1,10 +1,17 @@
 # Netlify config (added v0.24.0 for the leaderboard function).
-# The game is a static single-file site — no build command. Netlify still
-# runs `npm install` because package.json exists, which fetches the
-# leaderboard function's @netlify/blobs dependency.
+# The game is a static single-file site with nothing to compile. The command
+# only copies the game's files into dist/, so that the rest of the repo (notes,
+# function source, store pictures) isn't published. Netlify also runs
+# `npm install` because package.json exists, which fetches the leaderboard
+# function's @netlify/blobs dependency.
 [build]
-  publish = "."
+  command = "node netlify/build-site.js"
+  publish = "dist"
   functions = "netlify/functions"
+
+# `netlify dev` serves the repo itself, so edits show without copying.
+[dev]
+  publish = "."
 
 [functions]
   node_bundler = "esbuild"

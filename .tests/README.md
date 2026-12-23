@@ -21,7 +21,7 @@ name of what failed. Useful variations:
 | `npm test -- realms` | only the suites with "realms" in their name |
 | `npm test -- --screenshots` | also saves pictures to `.tests/screenshots/` (not committed) |
 | `npm test -- --jobs 1` | one browser at a time instead of two, for a slow or busy computer |
-| `node .tests/check-source.js` | only the instant checks: syntax and version strings |
+| `node .tests/check-source.js` | only the instant checks: syntax, version strings and the publish list |
 | `node .tests/suites/realms-mode.js` | one suite directly, with everything it prints |
 
 If Chrome isn't found, set `CHROME_PATH` to where it is.
@@ -47,7 +47,7 @@ For the same reason, don't raise `--jobs` above 2.
 | File | What it covers |
 |---|---|
 | `run-all.js` | runs everything below |
-| `check-source.js` | the game's script and `sw.js` have no syntax errors; the three version strings agree |
+| `check-source.js` | the game's script and `sw.js` have no syntax errors; the three version strings agree; every file the game uses is on the publish list |
 | `compare-classic.js` | whether Classic plays exactly as it does on `main` |
 | `suites/layout-and-pause.js` | game box, FILL SCREEN, notches, settings, pause button |
 | `suites/ground-on-every-screen.js` | the ground and score on 15 screen sizes |
@@ -70,9 +70,9 @@ this computer, the leaderboard is the real function running over a list in
 memory, and Chrome is started unable to look up any outside address. Any
 attempt to reach one fails the suite.
 
-The folder's name starts with a dot on purpose. Netlify publishes the whole
-repo, except for files and folders whose name starts with a dot. Renamed to
-`tests`, it would be readable on the public site.
+These files aren't on the public site: Netlify publishes only the files listed
+in `netlify/build-site.js`. (The dot in the folder's name dates from when it
+published the whole repo and skipped only names starting with a dot.)
 
 ## Adding a check
 
