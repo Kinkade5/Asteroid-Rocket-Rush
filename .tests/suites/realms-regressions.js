@@ -36,9 +36,10 @@ async function tierBadgeClearOfPowerups() {
   }
 }
 
-// At 360x560 with the wider font the two borders just touch. The label's text
-// starts 13px inside its border, so 2px hides nothing; the bug this guards
-// against (wider letter spacing) overlaps by more than that on any font.
+// At 360x560 the wider font makes the label reach 2.7px into the shield badge
+// (measured on Linux). Its text starts 13px inside its border, so that hides
+// nothing and 3px is allowed. With a narrow font like Windows' it must not touch
+// at all: there, the bug this guards against (wider letter spacing) is only 2.9px.
 async function resultsPillClearOfPowerups() {
   for (const [w, hh] of [[360, 560], [360, 592], [1280, 600], [412, 915]]) {
     for (const name of ['', 'TESTER']) { // with and without the name box
@@ -49,12 +50,15 @@ async function resultsPillClearOfPowerups() {
       await waitFor(BADGE_OPACITY + ' < 0.1', 3000); // it fades out
       const o = await js(`(() => {
         const overlap = ${OVERLAP}, pill = document.getElementById('gameoverTier');
+        const ruler = document.createElement('canvas').getContext('2d');
+        ruler.font = '100px ' + getComputedStyle(pill).fontFamily; // a character is 55 wide on Windows, 60 on Android and Linux
         return {
+          allowedPx: ruler.measureText('0').width > 57 ? 3 : 0,
           overlapPx: Math.max(0, ...[...document.querySelectorAll('#powerups > *')].filter(e => e.offsetParent).map(e => overlap(pill, e))),
           badge: getComputedStyle(document.getElementById('tierBadge')).opacity, text: pill.textContent,
         };
       })()`);
-      check(o.overlapPx <= 2 && +o.badge < 0.1 && o.text === 'MASTER · REALMS', `pill clear ${w}x${hh} [${name}]`, o);
+      check(o.overlapPx <= o.allowedPx && +o.badge < 0.1 && o.text === 'MASTER · REALMS', `pill clear ${w}x${hh} [${name}]`, o);
       if (w === 360 && hh === 560 && !name) await screenshot('results-pill-short-phone');
       await js(`window.__pnOff += 1000; E('startGame()'); 1`);
       check(await waitFor(BADGE_OPACITY + ' > 0.9', 3000), `badge back on retry ${w}x${hh} [${name}]`);
