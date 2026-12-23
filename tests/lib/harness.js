@@ -14,7 +14,7 @@ const { findChrome } = require('./find-chrome');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SCREENSHOT_DIR = path.join(ROOT, 'tests', 'screenshots');
-const SUITE_TIMEOUT_MS = 15 * 60 * 1000;
+const SUITE_TIMEOUT_MS = 20 * 60 * 1000; // normally 1-3 minutes; a starved laptop took 12
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const readRepoFile = name => fs.readFileSync(path.join(ROOT, name), 'utf8');

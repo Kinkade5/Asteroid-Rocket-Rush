@@ -120,20 +120,27 @@ async function alongsideTheAdFeatures() {
 }
 
 async function portals() {
-  // The half of the screen the rocket is in picks the world.
+  // The half of the screen the rocket is in picks the world, right up to the
+  // middle line at 300. Stepped by hand: in the live loop, one slow frame of
+  // gravity is enough to carry a rocket held at 299 across it.
   for (const [y, half] of [[150, 0], [450, 1], [299, 0], [301, 1]]) {
     await load({ seed: realms });
     await startPlaying();
-    await game(CALL_PORTAL);
-    await js(`window.__hold = setInterval(() => E('rocket.y = ${y}; rocket.vy = 0; shieldIFrameMs = 1e9'), 8)`);
-    await waitFor('portal && (window.__to = [...portal.to], portal.x = 120, true)');
-    const to = await js('window.__to');
-    check(to.length === 2 && to[0] !== to[1] && !to.includes('space'), 'destinations', to);
-    await waitFor(`realm.id !== 'space'`);
-    const arrived = await game('realm.id');
-    check(arrived === to[half], 'half picks world ' + y, [to, arrived]);
-    check(await game('portal === null && realmRound === 0 && isFinite(nextAsteroidX)'), 'next gates queued');
-    await js('clearInterval(__hold)');
+    await js('window.__live = false');
+    await sleep(40);
+    const r = await game(`(() => {
+      ${CALL_PORTAL};
+      let to = [];
+      for (let i = 0; i < 600 && realm.id === 'space'; i++) {
+        rocket.y = ${y}; rocket.vy = 0; shieldIFrameMs = 1e9;
+        update(1);
+        if (portal) to = [...portal.to];
+      }
+      return { to, arrived: realm.id, queued: portal === null && realmRound === 0 && isFinite(nextAsteroidX) };
+    })()`);
+    check(r.to.length === 2 && r.to[0] !== r.to[1] && !r.to.includes('space'), 'destinations ' + y, r.to);
+    check(r.arrived === r.to[half], 'half picks world ' + y, r);
+    check(r.queued, 'next gates queued ' + y);
   }
 
   // Pausing in the middle of the wipe freezes everything that moves. Paused
