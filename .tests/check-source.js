@@ -1,8 +1,9 @@
 // Checks that need no browser: the game's script and the service worker have
-// no syntax errors, and the three version strings agree (see the release
-// checklist in CLAUDE.md).
+// no syntax errors, the three version strings agree (see the release checklist
+// in CLAUDE.md), and every file the game uses will be published.
 const fs = require('fs'), path = require('path');
 const { spawnSync } = require('child_process');
+const { findProblems } = require('../netlify/build-site');
 const ROOT = path.join(__dirname, '..');
 
 function checkSource() {
@@ -33,6 +34,9 @@ function checkSource() {
   const listed = Object.entries(versions).map(([where, v]) => `  ${where}: ${v || 'not found'}`).join('\n');
   const values = Object.values(versions);
   check(values.every(Boolean) && new Set(values).size === 1, 'the three version strings do not agree:\n' + listed);
+
+  const unpublished = findProblems();
+  check(!unpublished.length, unpublished.join('\n'));
   return { passed, failures, version: values[1] };
 }
 

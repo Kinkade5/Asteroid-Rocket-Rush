@@ -70,9 +70,9 @@ this computer, the leaderboard is the real function running over a list in
 memory, and Chrome is started unable to look up any outside address. Any
 attempt to reach one fails the suite.
 
-The folder's name starts with a dot on purpose. Netlify publishes the whole
-repo, except for files and folders whose name starts with a dot. Renamed to
-`tests`, it would be readable on the public site.
+These files aren't on the public site: Netlify publishes only the files listed
+in `netlify/build-site.js`. (The dot in the folder's name dates from when it
+published the whole repo and skipped only names starting with a dot.)
 
 ## Adding a check
 
