@@ -6,32 +6,39 @@ const seed = {
   rocketRushPlayerName: 'TESTER', rocketRushDifficulty: 'intermediate', rocketRushTutorialRewarded: '1',
   rocketRushMasterUnlocked: '1', rocketRushMode: 'realms',
 };
+// How far two elements overlap, in pixels. Zero or less means they don't.
 const OVERLAP = `(a, b) => {
   const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
-  return Math.min(p.right, q.right) > Math.max(p.left, q.left) && Math.min(p.bottom, q.bottom) > Math.max(p.top, q.top);
+  return Math.min(Math.min(p.right, q.right) - Math.max(p.left, q.left), Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
 }`;
 
 const BADGE_OPACITY = `getComputedStyle(document.getElementById('tierBadge')).opacity`;
 
+// These labels use the system's fixed-width font, and Android's (like Linux's)
+// is about 9% wider than the one on Windows. So "INTERMEDIATE · REALMS" may
+// wrap up to 360x640, and must fit on one line from 360x740 up.
 async function tierBadgeClearOfPowerups() {
-  for (const [w, hh] of [[320, 568], [360, 560], [375, 553], [360, 600], [360, 640], [412, 915], [1280, 600]]) {
+  for (const [w, hh] of [[320, 568], [360, 560], [375, 553], [360, 600], [360, 640], [360, 740], [412, 915], [1280, 600]]) {
     for (const tier of ['beginner', 'intermediate', 'expert', 'master']) {
       await load({ w, h: hh, mobile: w < 1000, seed: { ...seed, rocketRushDifficulty: tier, rocketRushUpgrades: JSON.stringify({ shield: { hull: 3 } }) } });
       await startPlaying();
       await game(`asteroids = []; gates = []; nextAsteroidX = 1e9; rocket.y = 300; rocket.vy = 0; shieldCharges = getMaxShields();
-        doubleTime = 600; magnetTime = 600; focusTime = 600; focusTimeMax = 600`);
+        doubleTime = magnetTime = focusTime = focusTimeMax = 1e6`);
       await sleep(90);
       const o = await js(`(() => {
         const overlap = ${OVERLAP}, badge = document.getElementById('tierBadge'), powerups = [...document.querySelectorAll('#powerups > *')];
-        return { hit: powerups.some(e => overlap(badge, e)), count: powerups.length, height: badge.offsetHeight, text: badge.textContent };
+        return { hit: powerups.some(e => overlap(badge, e) > 0), count: powerups.length, height: badge.offsetHeight, text: badge.textContent };
       })()`);
-      check(!o.hit && o.count >= 2, `badge clear ${w}x${hh} ${tier}`, o);
-      check(hh < 640 || o.height < 26, `one line when it fits ${w}x${hh} ${tier}`, o.height);
+      check(!o.hit && o.count === 4, `badge clear ${w}x${hh} ${tier}`, o);
+      check(hh <= 640 || o.height < 26, `one line when it fits ${w}x${hh} ${tier}`, o.height);
       if (w === 360 && hh === 560 && tier === 'intermediate') await screenshot('tier-badge-short-phone');
     }
   }
 }
 
+// At 360x560 with the wider font the two borders just touch. The label's text
+// starts 13px inside its border, so 2px hides nothing; the bug this guards
+// against (wider letter spacing) overlaps by more than that on any font.
 async function resultsPillClearOfPowerups() {
   for (const [w, hh] of [[360, 560], [360, 592], [1280, 600], [412, 915]]) {
     for (const name of ['', 'TESTER']) { // with and without the name box
@@ -43,11 +50,11 @@ async function resultsPillClearOfPowerups() {
       const o = await js(`(() => {
         const overlap = ${OVERLAP}, pill = document.getElementById('gameoverTier');
         return {
-          hit: [...document.querySelectorAll('#powerups > *')].some(e => e.offsetParent && overlap(pill, e)),
+          overlapPx: Math.max(0, ...[...document.querySelectorAll('#powerups > *')].filter(e => e.offsetParent).map(e => overlap(pill, e))),
           badge: getComputedStyle(document.getElementById('tierBadge')).opacity, text: pill.textContent,
         };
       })()`);
-      check(!o.hit && +o.badge < 0.1 && o.text === 'MASTER · REALMS', `pill clear ${w}x${hh} [${name}]`, o);
+      check(o.overlapPx <= 2 && +o.badge < 0.1 && o.text === 'MASTER · REALMS', `pill clear ${w}x${hh} [${name}]`, o);
       if (w === 360 && hh === 560 && !name) await screenshot('results-pill-short-phone');
       await js(`window.__pnOff += 1000; E('startGame()'); 1`);
       check(await waitFor(BADGE_OPACITY + ' > 0.9', 3000), `badge back on retry ${w}x${hh} [${name}]`);
