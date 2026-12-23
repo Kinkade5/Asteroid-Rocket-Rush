@@ -2,7 +2,7 @@
 // same random asteroids in this copy of index.html and in main's, and every
 // frame has to match.
 //
-//   node tests/compare-classic.js [git ref]     default: origin/main
+//   node .tests/compare-classic.js [git ref]     default: origin/main
 //
 // This is information, not a pass/fail check: a balance change is supposed to
 // show up here. What it catches is a change that was not supposed to touch

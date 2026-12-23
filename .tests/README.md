@@ -19,10 +19,10 @@ name of what failed. Useful variations:
 | Command | What it does |
 |---|---|
 | `npm test -- realms` | only the suites with "realms" in their name |
-| `npm test -- --screenshots` | also saves pictures to `tests/screenshots/` (not committed) |
+| `npm test -- --screenshots` | also saves pictures to `.tests/screenshots/` (not committed) |
 | `npm test -- --jobs 1` | one browser at a time instead of two, for a slow or busy computer |
-| `node tests/check-source.js` | only the instant checks: syntax and version strings |
-| `node tests/suites/realms-mode.js` | one suite directly, with everything it prints |
+| `node .tests/check-source.js` | only the instant checks: syntax and version strings |
+| `node .tests/suites/realms-mode.js` | one suite directly, with everything it prints |
 
 If Chrome isn't found, set `CHROME_PATH` to where it is.
 
@@ -33,7 +33,7 @@ request; the **Details** link has the full output.
 ## When something fails
 
 `FAIL close reachable 915x412` names the check; search for those words in
-`tests/suites/` to find it. Either the game broke, or the game changed on
+`.tests/suites/` to find it. Either the game broke, or the game changed on
 purpose and the check needs updating to match.
 
 The tests wait on real time (countdowns, menus sliding in), so a very busy
@@ -70,8 +70,9 @@ this computer, the leaderboard is the real function running over a list in
 memory, and Chrome is started unable to look up any outside address. Any
 attempt to reach one fails the suite.
 
-This folder is published with the rest of the repo, so `netlify.toml` has a rule
-that answers "not found" for everything under `/tests/`.
+The folder's name starts with a dot on purpose. Netlify publishes the whole
+repo, except for files and folders whose name starts with a dot. Renamed to
+`tests`, it would be readable on the public site.
 
 ## Adding a check
 

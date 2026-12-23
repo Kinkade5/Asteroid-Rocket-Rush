@@ -18,13 +18,3 @@
   for = "/.well-known/assetlinks.json"
   [headers.values]
     Content-Type = "application/json"
-
-# The whole repo root is published, so without this the test suite in tests/
-# would be readable on the live site. `force` is what makes the rule win over
-# files that exist; without it Netlify would serve them. It covers /tests/
-# only: no other URL changes.
-[[redirects]]
-  from = "/tests/*"
-  to = "/404.html"
-  status = 404
-  force = true

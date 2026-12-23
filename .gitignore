@@ -32,4 +32,4 @@ Thumbs.db
 /notes/
 
 # Pictures saved by `npm test -- --screenshots`.
-/tests/screenshots/
+/.tests/screenshots/

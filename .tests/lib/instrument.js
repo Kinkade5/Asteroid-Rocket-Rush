@@ -9,7 +9,7 @@ function replaceOnce(source, find, replacement, what) {
   const count = source.split(find).length - 1;
   if (count !== 1) {
     throw new Error(`instrument.js: expected to find ${what} exactly once, found it ${count} times. ` +
-      'If the game changed there on purpose, update tests/lib/instrument.js to match.');
+      'If the game changed there on purpose, update .tests/lib/instrument.js to match.');
   }
   return source.replace(find, () => replacement);
 }

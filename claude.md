@@ -49,9 +49,9 @@ For every version bump X.Y.Z:
 
 ## Tests
 
-`tests/` plays the real `index.html` in headless Chrome, about 1,100 checks. Same
+`.tests/` plays the real `index.html` in headless Chrome, about 1,100 checks. Same
 run on every pull request (`.github/workflows/tests.yml`). How to run, read and
-extend them: `tests/README.md`.
+extend them: `.tests/README.md`.
 
 - **Add checks with the feature**, in the suite it belongs to. The suites use the
   game's internal names, so renaming a variable or an element id can mean
@@ -60,8 +60,10 @@ extend them: `tests/README.md`.
   `package.json`: Netlify installs those on every deploy.
 - **Never against the live site.** The suites run the real leaderboard function
   over an in-memory store, and Chrome is started unable to reach other hosts.
-- **Not published**: the repo root is the published folder, so `netlify.toml`
-  answers 404 for `/tests/*`. Any other non-public folder needs its own rule.
+- **The dot in `.tests/` keeps it off the public site.** Netlify publishes the
+  whole repo root but skips dotfiles and dot-folders (checked on a deploy
+  preview). A `/tests/*` 404 rule was tried first and leaked: rules are
+  case-sensitive, file lookup isn't, so `/Tests/README.md` was still served.
 - Two browsers at once is the limit; four caused false failures. A failed suite
   is retried once alone, and a pass on the second try is reported as such.
 - **Not covered**: a real phone, the Play Store app, audio, and the service

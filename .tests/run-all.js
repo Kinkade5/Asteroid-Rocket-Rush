@@ -1,8 +1,8 @@
-// Runs every test. See tests/README.md.
+// Runs every test. See .tests/README.md.
 //
 //   npm test                          everything
 //   npm test -- realms                only suites with "realms" in the name
-//   npm test -- --screenshots         also save pictures to tests/screenshots/
+//   npm test -- --screenshots         also save pictures to .tests/screenshots/
 //   npm test -- --jobs 1              one browser at a time (default 2)
 const { fork } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
