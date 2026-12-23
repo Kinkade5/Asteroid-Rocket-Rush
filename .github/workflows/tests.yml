@@ -1,0 +1,34 @@
+# Runs the tests in .tests/ on every pull request. Nothing here can deploy or
+# merge; it only reports. See .tests/README.md.
+name: Tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to the same pull request replaces the run in progress.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Game tests
+    runs-on: ubuntu-latest # Chrome is preinstalled
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The game asks for Roboto where it exists, which is what Android phones
+      # use. Without it the menus are measured in a wider Linux font no player
+      # ever sees.
+      - name: Install the Roboto font
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-roboto
+      # So .tests/compare-classic.js can compare with the live version.
+      - name: Fetch main
+        run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+      - run: npm test

@@ -30,3 +30,6 @@ Thumbs.db
 # Local-only scratch dirs — kept out of the Netlify deploy.
 /drafts/
 /notes/
+
+# Pictures saved by `npm test -- --screenshots`.
+/.tests/screenshots/

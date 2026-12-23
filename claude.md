@@ -40,9 +40,34 @@ For every version bump X.Y.Z:
    - `const GAME_VERSION = 'vX.Y.Z';` in JS
    - `const CACHE_NAME = 'rocket-rush-vX.Y.Z';` in sw.js
 2. Make code changes.
-3. Syntax-check: extract the `<script>` block, run `node --check`.
-4. Grep for stale version strings before shipping.
+3. Run `npm test` (needs Chrome; several minutes). It includes the syntax
+   check and fails if the three version strings disagree. It also says whether
+   Classic plays differently from `main`: make sure that matches what the
+   release meant to do.
+4. Grep for stale version strings before shipping (comments, docs).
 5. Add a version-tagged comment on any block you modified explaining the change.
+
+## Tests
+
+`.tests/` plays the real `index.html` in headless Chrome, about 1,100 checks. Same
+run on every pull request (`.github/workflows/tests.yml`). How to run, read and
+extend them: `.tests/README.md`.
+
+- **Add checks with the feature**, in the suite it belongs to. The suites use the
+  game's internal names, so renaming a variable or an element id can mean
+  updating a suite in the same PR.
+- **No dependencies.** Plain Node + installed Chrome. Don't add any to
+  `package.json`: Netlify installs those on every deploy.
+- **Never against the live site.** The suites run the real leaderboard function
+  over an in-memory store, and Chrome is started unable to reach other hosts.
+- **The dot in `.tests/` keeps it off the public site.** Netlify publishes the
+  whole repo root but skips dotfiles and dot-folders (checked on a deploy
+  preview). A `/tests/*` 404 rule was tried first and leaked: rules are
+  case-sensitive, file lookup isn't, so `/Tests/README.md` was still served.
+- Two browsers at once is the limit; four caused false failures. A failed suite
+  is retried once alone, and a pass on the second try is reported as such.
+- **Not covered**: a real phone, the Play Store app, audio, and the service
+  worker (replaced by a no-op in the tests).
 
 ## Key structures
 
@@ -762,15 +787,15 @@ Inside `index.html`:
       instrumented copy, 87 with touch events present, 7 with storage
       forced to throw, plus 19 Node checks running the real shim against
       hostile stores (blocked, null, read-only, failing mid-session), and a
-      boot/launch smoke test of the unmodified file. **Those harnesses
-      still live outside the repo** — there are no tests or CI here yet.
+      boot/launch smoke test of the unmodified file. Those harnesses
+      lived outside the repo; tests and CI were added after v0.48.0 (see Tests).
     - **Not confirmed on a real phone.** The two-thumb fix was exercised
       with synthetic touch events in a desktop engine; the device check is
       Brent's.
     - Left for later, from the same review: the leaderboard name filter's
       false positives (TORPEDO, COCKPIT, NIGERIA… are rejected), locking
       `?playtest=1` out of production, the invisible kill floor on tall
-      phones, and getting tests into the repo.
+      phones, and getting tests into the repo (done after v0.48.0).
 33. **v0.44.0**: **SEND FEEDBACK button** in Settings — built for the
     production-access review, which was denied twice.
     - **Why it exists**: Google's application asks how tester feedback was
