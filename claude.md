@@ -24,8 +24,10 @@ Single-file game. No build step, no framework.
 
 Deploys via GitHub → Netlify on push to main. **Only the files listed in
 `netlify/build-site.js` are published** (copied to `dist/`). A new image, sound
-or page the game uses must be added there; the deploy and `npm test` both fail
-if one is missing. The repo itself is still public on GitHub.
+or page the game uses must be added there. The deploy and `npm test` both fail
+if they spot one missing, but can't see names put together in code
+(`'sounds/' + name`), srcset lists or names with spaces. The repo itself is
+still public on GitHub.
 
 ## Conventions
 
